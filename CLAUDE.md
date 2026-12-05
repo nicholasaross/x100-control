@@ -110,9 +110,9 @@ the wall.
     the input hangs it. It was first blamed for the 14 October hang, but none has been seen since
     (below).
 - **An "off" 66 s after "on", just as the picture appeared, also hung it.**
-- **It also hangs in standby, whatever switched it off, and why isn't known yet.** The next "on" is
-  acknowledged without starting, and doesn't change its draw at all. A wall power-cycle clears it,
-  and once so far its remote did (below).
+- **It also hung in standby, whatever switched it off, until the bridge stopped asking it questions
+  there** (the answer, 5 December, below). The next "on" is acknowledged without starting, and
+  doesn't change its draw at all. A wall power-cycle clears it, and once so far its remote did (below).
   - On 14 and 15 October that followed "off"s 17 and 6 minutes after a start, which looked like a
     pattern.
   - But from 18 to 27 October, with clean power and every change logged, it hung in 4 of 9 standby
@@ -131,8 +131,22 @@ the wall.
   - Until 14 November every standby period had this, hung or not: the bridge asks everything in the
     first minute after the "off", in the poll that sees the standby and the check 15 s later. On 14
     November the bridge missed two remote starts, so it asked nothing after the "off"s that ended
-    them, and neither standby hung. Whether that matters isn't known yet. The plug's watts can tell
-    standby without asking (below).
+    them, and neither standby hung. That was the first hint. The plug's watts can tell standby
+    without asking (below).
+  - **The answer, 5 December.** From 17 November the bridge asked the projector nothing in standby
+    or after an "off", going by the plug's watts instead (`X100_PLUG_STATE`). It still sent its own
+    serial "off". To 5 December it hung in none of 16 standby periods, against 9 of 28 from 18
+    October to 17 November.
+    - 6 of the 16 began with the bridge's own "off", which had hung it 4 times in 6. They lasted up
+      to 4 days.
+    - By chance, that's about 1 in 100 overall, and 3 in 100 for the bridge's "off".
+    - So the serial "off" isn't the cause, and the projector almost certainly doesn't do it by
+      itself. The questions were.
+    - Not settled: whether it's only the questions in the first minute after the "off", or any
+      question in standby. Two full readings in standby, hours after an "off", were fine on 17
+      November.
+    - So keep `X100_PLUG_STATE` on, and the plug's readings fresh: without them, the bridge asks
+      again.
   - In standby it runs its fans for about 10 minutes every 35–80 minutes, at 13–15 W. The hangs
     don't follow them. Of the two hung "on"s the plug recorded, one came during a fan run, and one
     33 minutes after one. A hung projector keeps running them.
@@ -243,9 +257,11 @@ the wall.
       booting, so it isn't treated as a cut.
     - If the broker can't be reached, or the settings are wrong, it logs that once and carries on
       as without a plug.
-  - **Can tell on from standby by the plug's watts, with `X100_PLUG_STATE=true`.** It's an
-    experiment, off by default. While the plug's readings are fresh, the bridge asks the projector
-    nothing except what a command needs: no polls, no power checks, and no reading before "on".
+  - **Can tell on from standby by the plug's watts, with `X100_PLUG_STATE=true`.** It's off by
+    default. It began as an experiment, and since 17 November it has stopped the standby hangs
+    (above), so use it with the X100-4K. While the plug's readings are fresh, the bridge asks the
+    projector nothing except what a command needs: no polls, no power checks, and no reading before
+    "on".
     - The bands: standby at 25 W or less (`X100_PLUG_STANDBY_WATTS`), on at 50 W or more
       (`X100_PLUG_ON_WATTS`). In between, it's starting up or going off, whichever way it was
       heading. In between for longer than 90 s (`plug_follow_seconds`), it's on (a dim picture, say),
@@ -301,8 +317,8 @@ the wall.
   - Plain `trace` asks everything, which hangs it while it boots.
 - **`x100/mock.py` reproduces all of this in quirks mode,** through `hang_if_asked_while_booting`,
   `hang_if_off_within`, `cold_standby_after_power_up`, `power_cut()`, `power_restored()` and
-  `boot_seconds`. `hang_if_asked_after_off` is a guess, not from any trace: the idea the watts are
-  there to test. Any change to power
+  `boot_seconds`. `hang_if_asked_after_off` stands for the standby hangs: questions soon after an
+  "off" hang it. It comes from counts, not a trace, so how soon is a guess. Any change to power
   handling needs a test in `tests/test_power_quirks.py` that first shows the hazard in the
   simulator, then shows it prevented.
 
@@ -420,27 +436,29 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-11-17)
+## Open items (as of 2026-12-05)
 
-- **Watching the standby hangs.** From 17:06 on 2 November to 17 November it hung in 5 of 18
-  standby periods (7, 8, 9, 16 and 17 November), with build bbc37ab4, hourly checks
-  (`X100_POWER_CHECK_SECONDS=3600`), and the CEC traffic cut (the Fire TV stick removed, the
-  Roku's "1-touch play" off). From 18 to 27 October, at one check every 2 s, it was 4 of 9. So
-  neither change stopped it.
-  - **The next phase, since 16:53 on 17 November:** build 2d0dd24e (3dc308bf since 17:34: the
-    "Give it a minute" reply, and serial times without the pause between commands; 6242a37a since
-    19:07 on 22 November: the backstop, off, and the hold after a start timed from the start its draw
-    shows), with `X100_PLUG_MQTT=127.0.0.1:1884`,
-    `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and `X100_POWER_UP_QUIET_SECONDS=60` added
-    to bridge.env (the old one is kept beside it, as `bridge.env.bak-20261117-164935`). While the
-    plug's readings are fresh, the bridge asks the projector nothing in standby, and nothing after an
-    "off". It still sends its own serial "off", which since 18 October has been followed by a hang
-    4 times in 6, against 5 times in 22 for other "off"s. If hangs after the bridge's "off" carry on,
-    the serial "off" itself is the suspect; if they stop, the questions after it were. If the other
-    "off"s still hang too, the projector does it by itself: look next at its firmware and its
-    standby settings. RS-232 control has to stay on.
-  - At the next hang, read the plug before anyone power-cycles it (MQTT, above), then try the
-    remote twice, about 70 s apart.
+- **The standby hangs stopped once the bridge asked nothing in standby.** The hang test ran from
+  18 October to 5 December, and is closed.
+  - From 17:06 on 2 November to 17 November it hung in 5 of 18 standby periods (7, 8, 9, 16 and
+    17 November), with build bbc37ab4, hourly checks (`X100_POWER_CHECK_SECONDS=3600`), and the
+    CEC traffic cut (the Fire TV stick removed, the Roku's "1-touch play" off). From 18 to 27
+    October, at one check every 2 s, it was 4 of 9. So neither change stopped it.
+  - **Since 16:53 on 17 November:** build 2d0dd24e (3dc308bf since 17:34: the "Give it a minute"
+    reply, and serial times without the pause between commands; 6242a37a since 19:07 on 22
+    November: the backstop, off, and the hold after a start timed from the start its draw shows),
+    with `X100_PLUG_MQTT=127.0.0.1:1884`, `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and
+    `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env (the old one is kept beside it, as
+    `bridge.env.bak-20261117-164935`). While the plug's readings are fresh, the bridge asks the
+    projector nothing in standby, and nothing after an "off". It still sends its own serial "off".
+  - **The result, read on 5 December:** no hangs in 16 standby periods, 6 of them after the
+    bridge's own "off". All 17 voice commands got "ok". The numbers are with its quirks, above.
+    Keep `X100_PLUG_STATE=true` in Nick's bridge.env.
+  - If a hang comes back, read the plug before anyone power-cycles it (MQTT, above), then try the
+    remote twice, about 70 s apart. Then look in the log for `no reading from the projector's
+    plug`: without the plug's readings, the bridge asks the projector again. If they were fresh,
+    the questions aren't the whole story: look next at its firmware and its standby settings.
+    RS-232 control has to stay on.
   - The 60 s wait after the power returns, in place of 300 s: the longest boot after a power-up
     seen so far (53 s) and a few seconds more. When the wait ends the bridge asks everything at
     once, so this is when the first questions arrive. The evidence, in seconds after the power
@@ -462,7 +480,7 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     the bridge, press the plug's button (it comes back on after 2 minutes), run `x100ctl status`
     60 s after it does, then start the projector with its remote.
 
-  To count them:
+  To keep count:
   - `journalctl -u x100-bridge | grep "standby period:"`: one line per standby period, saying how
     and when it began, what was asked meanwhile, and how it ended (started, hung, or a cut).
   - The `plug:` lines show every start and "off", by the bridge or not, and each "on" a hang ignored.
@@ -480,14 +498,18 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     straight to it. His "on" came 1.5 to 5 minutes later, and worked. On 2 November a restart of the
     plug for a settings change went unseen the same way.
   - Power-cycling a hang (the backstop): agreed with Nick on 22 November 2026 and built, but off
-    (`X100_PLUG_BACKSTOP`). The plan is to turn it on after the current hang test. It needs, all done
+    (`X100_PLUG_BACKSTOP`). The plan was to turn it on after the hang test, which is now over. With
+    the hangs gone it should seldom act, but it would catch one if they come back. It needs, all done
     by Nick: MQTT control on in the plug (its admin password; RPC over MQTT stays off), a broker login
     for the bridge on port 1884 that may publish to `x100-plug/command/switch:0` only, and that login
     in bridge.env. Then the checks in `docs/plug-backstop.md`, with the bridge stopped.
-- **Telling on from standby by the plug's watts (`X100_PLUG_STATE`), on since 17 November.** It tests
-  the idea that the questions just after an "off" hang it (above).
+- **Telling on from standby by the plug's watts (`X100_PLUG_STATE`), on since 17 November.** It
+  showed that the questions after an "off" hung it (above).
   - The 25 W and 50 W bands hold against the starts and "off"s recorded from 8 to 16 November (its
-    draw, above).
+    draw, above). From 17 November to 5 December the bridge's `plug:` lines found 16 starts and 16
+    "off"s, each with the right cause.
+  - Still off by default in the code, and called an experiment in README.md and
+    `bridge.env.example`.
 - **A late answer in standby, 17 November.** Twice, at 16:53:54 and 17:34:45, the first reading after
   a restart for a new build got 9 bytes just after its question about the input had timed out
   (600 ms): a reply worth 6 (`05 14 00 03 00 00 00 06 1d`). So its standby seems to answer "input?"

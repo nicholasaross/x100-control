@@ -9,8 +9,9 @@ RS-232: its power query says ON in standby and while starting up, in standby it
 answers only volume and mute besides, while starting up it answers nothing else
 for most of the warm-up, and it doesn't answer "off" when it's already off. After a power cut it
 can hang (``hang_if_asked_while_booting``), and its standby can then look just like on
-(``cold_standby_after_power_up``). ``hang_if_asked_after_off`` is a guess, for testing an idea about
-why it hangs in standby.
+(``cold_standby_after_power_up``). ``hang_if_asked_after_off`` stands for its standby hangs, which
+stopped once the bridge asked nothing after an "off". It comes from counts, not a trace, so how soon
+after the "off" is a guess.
 
 Run it standalone to rehearse the whole stack before touching the projector::
 
