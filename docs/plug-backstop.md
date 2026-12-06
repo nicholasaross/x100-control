@@ -127,8 +127,8 @@ backstop: done: the projector has started (2 min after it began)
 plug: the projector came on: a dip to 8.1 W at 19:31:49, then 136 W 15 s later; 2 s after the bridge's 'on'
 ```
 
-(What the plug reports as `source` when the bridge switches it isn't known yet: "MQTT" here is a
-guess.) The hang ends the standby period it hung in, as now. The cut begins a new one, "(the
+(The plug reports its `source` as `mqtt` when the bridge switches it, as the checks on 6 December
+showed.) The hang ends the standby period it hung in, as now. The cut begins a new one, "(the
 bridge's backstop switched its plug off and on)". The daily line counts the restarts, and how many
 worked: `…, 1 hangs, 1 restarts at the wall (1 worked); …`.
 
@@ -167,6 +167,15 @@ projector boots each time: leave it 5 minutes afterwards.
   Note what `source` it reports each time.
 - `off` alone: its `auto_on` brings it back after 2 minutes.
 - That a client without the bridge's login can't switch it.
+
+Done on 6 December 2026, by Nick, with a script on the Pi that used the bridge's own code to switch
+the plug:
+
+- A client without the bridge's login sent `off`. The plug took no notice for 10 s.
+- The bridge's login sent `off`, and `on` 30 s later. The plug switched at once each time, with
+  `source` `mqtt` both times.
+- Not done: `off` alone, left to its `auto_on`. Its readings until then said its timer had last
+  switched it on, so the timer works.
 
 ## Building it
 
@@ -223,5 +232,6 @@ Built on 22 November 2026, as above, with these differences and details:
 - **Found on the way, and fixed:** the 2-minute hold after a start ran from the bridge's "on", even when
   that "on" didn't take and the remote started it later. An "off" could then go out too soon after the
   real start. It now runs from the start the draw shows.
-- **Not done yet:** the broker's login for the bridge, and the plug's MQTT control. Both are Nick's
-  to do, with the checks above, before it's turned on.
+- **On since 6 December 2026.** Nick made the broker's login for the bridge, turned on the plug's
+  MQTT control, and ran the checks above. One snag: saving the plug's MQTT page cleared the password
+  the plug signs in to the broker with, so it had to be typed again.
