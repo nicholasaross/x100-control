@@ -86,8 +86,9 @@ class MockState:
     restored_at: float = 0.0         # when it was last switched back on at the wall
     boot_seconds: float = 0.0        # after power returns, only the power query answers this long
     hang_if_asked_while_booting: bool = False  # ...and any other question then hangs it
-    # After one power-up of two traced, its standby then answered everything as if it were on (input,
-    # volume, mute) until it was started, so nothing could tell that standby from on.
+    # After some power-ups (4 of the 6 checked by 7 December 2026), its standby then answered everything as if
+    # it were on (input, volume, mute) until it was started, so nothing it answered told that standby from on.
+    # Only its draw did. A serial "on" started it from there, as from any standby, all three times traced.
     cold_standby_after_power_up: bool = False
     cold: bool = False               # in that standby now
     drop_replies: int = 0            # say nothing to this many requests (a missed reply)

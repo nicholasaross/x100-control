@@ -35,7 +35,8 @@ From the bridge's log and the plug's readings, October to November 2026:
   - questions in the first 30-34 s of a boot hang it;
   - an "off" soon after a start hung it once;
   - after some power-ups its standby answers as if it were on (1 of 2 on 15 October), and whether
-    a serial "on" is safe from there isn't known;
+    a serial "on" is safe from there isn't known (since then: 4 of 6, and it is, as
+    [As built](#as-built) says);
   - cutting the power while it's on is the ordinary wall-switch risk, and best avoided.
 
 ## What it would do
@@ -89,7 +90,7 @@ It never breaks these:
    (`X100_BACKSTOP_OFF_SECONDS`), and if it can't, the plug's own `auto_on` does after 2 minutes.
 7. **After the power returns, the same wait and reading as after any cut.** "On" goes out only from
    an ordinary standby. From the standby that answers as if it were on, no "on": the remote, this
-   once, as today.
+   once, as today. (Changed on 7 December 2026: see [As built](#as-built).)
 8. **No fresh readings from the plug, or no way to switch it: no cycle,** and today's reply.
 9. **Off unless `X100_PLUG_BACKSTOP=true`.** It ships switched off.
 
@@ -155,7 +156,7 @@ the bridge can't. No timer form is needed.
 2. **In the broker:** a login for the bridge on the Pi's own listener (port 1884). It may publish
    to `x100-plug/command/switch:0` and nothing else. Anonymous clients there still only read.
    That's a change to `/etc/mosquitto/conf.d/x100.conf`, its access list and password file, and to
-   `~/x100-mqtt-setup.sh`, which sets them up.
+   `~/x100-mqtt-setup.sh`, which sets them up (now `deploy/x100-mqtt-setup.sh`).
 3. **In bridge.env:** the bridge's broker login, and `X100_PLUG_BACKSTOP=true`.
 
 ### To check on the plug first
@@ -169,7 +170,7 @@ projector boots each time: leave it 5 minutes afterwards.
 - That a client without the bridge's login can't switch it.
 
 Done on 6 December 2026, by Nick, with a script on the Pi that used the bridge's own code to switch
-the plug:
+the plug (now `deploy/x100-backstop.sh check`):
 
 - A client without the bridge's login sent `off`. The plug took no notice for 10 s.
 - The bridge's login sent `off`, and `on` 30 s later. The plug switched at once each time, with
@@ -234,4 +235,19 @@ Built on 22 November 2026, as above, with these differences and details:
   real start. It now runs from the start the draw shows.
 - **On since 6 December 2026.** Nick made the broker's login for the bridge, turned on the plug's
   MQTT control, and ran the checks above. One snag: saving the plug's MQTT page cleared the password
-  the plug signs in to the broker with, so it had to be typed again.
+  the plug signs in to the broker with, so it had to be typed again. His two scripts for this are now
+  in `deploy/`: `x100-mqtt-setup.sh` and `x100-backstop.sh`.
+- **First tried for real on 7 December 2026,** asked for, in standby: "restart the projector". The
+  reply came at once, the plug was off for 30 s, and the bridge left the projector alone for 60 s.
+  Its one reading then found the standby that answers as if it were on, so, as designed, it sent no
+  "on", and there was no picture. That reading also logged a start by its remote that never happened,
+  and ended the standby period with it. Fixed: the plug's watts now settle it at once.
+- **"On" from the standby that answers as if it were on, since 7 December 2026.** A serial "on"
+  started it from there in all three traces: 14 and 18 minutes after a power-up, and 61 s after one,
+  just as the backstop would send it. Each was an ordinary start: only the power query answered for
+  about 40 s, it was on from 45-51 s, and it drew 148 W 16-17 s after the "on". That standby came
+  after 4 of the 6 power-ups checked, so without this most restarts would have ended with no
+  picture. Nick agreed that the bridge now sends "on" from there, as from any standby, when the plug's
+  fresh readings show standby power: on draws about 150 W, that standby about 14 W. It still checks
+  2 s later that it started. Without fresh readings, nothing tells that standby from on, and it
+  still asks for the remote. This goes for any "on", not only the backstop's.

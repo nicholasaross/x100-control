@@ -149,6 +149,41 @@ sudo systemctl start x100-listener
 journalctl -f -u x100-listener -u x100-bridge                                   # watch it work
 ```
 
+**Optional: a smart plug on the projector's mains.** A Shelly Gen2 plug (a Shelly Plus Plug, say)
+lets the bridge see every power cut, tell on from standby without asking the projector, and restart
+a hung projector at the wall ([How well it works](#how-well-it-works) says why that matters for an
+X100-4K). From the unpacked release folder:
+
+```bash
+sudo deploy/x100-mqtt-setup.sh
+```
+
+It sets up Mosquitto on the Pi. The plug signs in from your network, on port 1883, with a password
+you choose the first time. Programs on the Pi read it on port 1884, with no password. It also makes
+the bridge a broker login of its own, for the backstop, and writes it into `bridge.env`, so nobody
+types or sees it. In the plug's web page, turn MQTT on with the server it prints, user `x100-plug`,
+your password, the prefix `x100-plug`, and "Generic status update over MQTT". Set the plug to come
+on at power-up, with an auto-on after 2 minutes, so the projector always gets its power back. Then
+add these to `/opt/x100-control/bridge.env`, and `sudo systemctl restart x100-bridge`:
+
+```
+X100_PLUG_MQTT=127.0.0.1:1884
+X100_PLUG_PREFIX=x100-plug
+X100_PLUG_STATE=true
+```
+
+For the backstop too, tick "MQTT control" in the plug's MQTT settings, and leave "RPC over MQTT"
+off. That page shows its password box empty, and saving it so clears the password: type it again
+each time you save. Saving also restarts the plug, which is a power cut for the projector. With the
+projector in standby:
+
+```bash
+sudo deploy/x100-backstop.sh check   # stops the bridge; the plug goes off for 30 s, and back on
+sudo deploy/x100-backstop.sh on      # 5 minutes later: the backstop on, and the bridge started
+```
+
+`sudo deploy/x100-backstop.sh off` turns it off again.
+
 ## 4. Placement and tuning
 
 **Where the Jabra sits matters more than anything else.** The Pi can stay by the projector, but put
@@ -253,10 +288,12 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
   its own remote, until it has been switched off at the wall again. Left alone, it started fine. It
   also hung after an "off" 66 s after "on", just after the picture appeared. And from 14 to 27
   October it sometimes hung in standby, after an "off" from the bridge or from its remote, soon after
-  a start or hours later, and it still does: 4 times in 16 standby periods from 2 to 16 November.
-  Why isn't known yet: the bridge's log now records what came before each hang. Once, its remote got
-  it out of a hang in standby: the first press didn't start it, but it seemed to reboot for over a
-  minute, and the second started it. So the bridge:
+  a start or hours later: 9 times in 28 standby periods from 18 October to 17 November. The cause was
+  the bridge's own questions in standby, soon after an "off". From 17 November, going by a smart
+  plug's watts instead (`X100_PLUG_STATE`, below), the bridge asked it nothing in standby, and it hung
+  in none of 16 standby periods to 5 December. Once, its remote got it out of a hang in standby: the
+  first press didn't start it, but it seemed to reboot for over a minute, and the second started it.
+  So the bridge:
   * asks only the power question once the projector stops answering, every 30 s, and when it answers
     again sends nothing at all for 5 minutes. Commands in that time get a spoken reply saying so, and
     the log says until when; the remote works once the projector has started up. Then it reads it
@@ -271,10 +308,13 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
     bridge doesn't notice the remote starting the projector until the next command, so an "off" after
     that waits 2 minutes, and "on" takes about a second longer while the bridge checks first. A
     command within 5 minutes of a cut too short to see can still hang it;
-  * after a power cut, sometimes finds its standby answering just as if it were on, until it's next
-    started. So after a cut, and after the bridge itself restarts, until it has seen the projector in
-    standby or starting, "on" (or an input) gets a spoken reply, and the log says to start it
-    with its remote this once. "Off" works as usual;
+  * after a power cut, often finds its standby answering just as if it were on, until it's next
+    started (after 4 of 6 power-ups checked). Nothing it answers tells that standby from on. So after
+    a cut, and after the bridge itself restarts, until it has seen the projector in standby or
+    starting, "on" (or an input) gets a spoken reply, and the log says to start it with its remote
+    this once. "Off" works as usual. With `X100_PLUG_STATE` and fresh readings from the plug, the
+    watts tell that standby from on, and "on" goes out from there as from any standby: it started all
+    three times that was traced;
   * leaves the projector alone for the first 5 minutes after the Pi itself starts, since a mains cut
     takes out both;
   * with a smart plug on the projector's mains that reports over MQTT (a Shelly Plus Plug, say),
@@ -289,21 +329,23 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
     It only reads the plug, and switches it only for the backstop, below. `X100_PLUG_MQTT` and
     `X100_PLUG_PREFIX` in `bridge.env` turn this on (the example file says how), and
     `x100-bridge --check` tests them;
-  * with that plug and `X100_PLUG_STATE=true`, an experiment, tells on from standby by what the
-    projector draws: standby at 25 W or less, on at 50 W or more, and starting or stopping in between.
-    Then it asks the projector nothing except what a command needs: no checks in standby, no questions
-    as it goes off, and none before "on". It still checks once after "on" that the projector started.
-    It reads it once when the bridge starts and after a power cut, as the watts can't tell the standby
-    that answers like on. With no reading from the plug for 3 minutes, it asks the projector as usual;
+  * with that plug and `X100_PLUG_STATE=true`, tells on from standby by what the projector draws:
+    standby at 25 W or less, on at 50 W or more, and starting or stopping in between. Then it asks the
+    projector nothing except what a command needs: no checks in standby, no questions as it goes off,
+    and none before "on". It still checks once after "on" that the projector started. This is what
+    stopped the standby hangs, so use it with an X100-4K. It reads the projector once when the bridge
+    starts and after a power cut, and if that reading says on while the watts say standby, it's the
+    standby that answers like on. With no reading from the plug for 3 minutes, it asks the projector
+    as usual;
   * with that plug and `X100_PLUG_BACKSTOP=true`, restarts a hung projector at the wall. It's off
     unless it's set ([docs/plug-backstop.md](docs/plug-backstop.md) has the design). When its "on"
     is acknowledged but it hasn't started 2 s later, and its draw shows no change at all 10 s after
     the "on", it's hung. The bridge then says "It's hung, so I'm restarting it at the wall", switches
     the plug off for 30 s and back on, leaves the projector alone for the usual quiet, reads it once,
-    and switches it on, from an ordinary standby only. "Restart the projector" does the same when
-    asked. It never cuts the power while the projector draws more than standby, while its draw is
-    changing, or within 2 minutes of a start or an "off". It needs fresh readings from the plug, and
-    a way to switch it: the plug's "MQTT control" on, and a broker login of the bridge's own
+    and switches it on. "Restart the projector" does the same when asked. It never cuts the power
+    while the projector draws more than standby, while its draw is changing, or within 2 minutes of
+    a start or an "off". It needs fresh readings from the plug, and a way to switch it: the plug's
+    "MQTT control" on, and a broker login of the bridge's own
     (`X100_PLUG_CONTROL_USER`, `X100_PLUG_CONTROL_PASSWORD`). By itself, it restarts it once per
     hang: if the "on" after the restart hangs too, it stops, and says so at the next command.
     Asking still works. If the bridge itself restarts in the middle of one, it finishes it, with the
@@ -376,7 +418,7 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | Two falling notes or a spoken reply, and the log says the projector's plug "has switched its power off" | The plug's output is off, so the projector has no power. Switch it back on with the plug's button. Then the bridge leaves the projector alone for 5 minutes while it boots. |
 | Two falling notes or a spoken reply, and the log says the projector's plug "has just reconnected" | The plug may have restarted, which cuts the projector's power. The bridge waits for the plug's next reading, for up to 10 s. Try again then. |
 | The bridge's log says it "can't read the projector's plug" | The bridge carries on without it. Check `X100_PLUG_MQTT` and that the broker is running, then `x100-bridge --env-file bridge.env --check`. |
-| Two falling notes or a spoken reply, and the log says the projector "looks on, but after a power cut its standby can look just the same" | After a power cut, its standby sometimes answers just like on. So after one, or after the bridge restarts, the bridge can't tell whether it's on. If it isn't, start it with its remote this once. After that, voice works as usual. |
+| Two falling notes or a spoken reply, and the log says the projector "looks on, but after a power cut its standby can look just the same" | After a power cut, its standby often answers just like on. So after one, or after the bridge restarts, the bridge can't tell whether it's on. If it isn't, start it with its remote this once. After that, voice works as usual. With a plug and `X100_PLUG_STATE`, the plug's watts tell, so this only happens when the bridge has no recent readings from the plug. |
 | Wondering what the projector does as it powers up | With the bridge stopped: `x100ctl --env-file bridge.env listen` sends nothing and prints anything it says by itself; `trace --power-only` asks only the power question, once a second. Plain `trace` asks everything, which hangs it if it's booting. |
 | The low note during films | The soundtrack set off the wake word: raise `WAKE_THRESHOLD`, move the Jabra away from the speakers, or `UNCLEAR_CHIME=false`. |
 | `--test-mic` shows overruns, or frames near 80 ms | The Pi is falling behind: `--check` for under-voltage (use the 2.5 A supply), compare `WAKE_THREADS` and `KWS_THREADS` (see [Speed on the Pi 3](#speed-on-the-pi-3)), or a Pi 4. |
@@ -490,7 +532,8 @@ x100_bridge/      the bridge: command handling and state (core.py), local HTTP A
                   says the projector did, for the log (plugwatch.py)
 x100_listener/    the listener: audio in, wake word, command spotter, state machine, chimes and spoken
                   replies, CLI
-deploy/           install.sh, systemd units (the bridge, the listener, the plug recorder), settings examples
+deploy/           install.sh, systemd units (the bridge, the listener, the plug recorder), settings examples,
+                  and the smart plug's setup: x100-mqtt-setup.sh (the broker) and x100-backstop.sh
 tools/            check-pi-wheels.sh: checks every listener package has a 64-bit ARM build;
                   make_release.py: builds the zip and stamps its build ID
 alexa/            the optional Alexa route: Lambda, CloudFormation, deploy and teardown scripts

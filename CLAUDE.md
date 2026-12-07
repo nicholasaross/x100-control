@@ -85,7 +85,8 @@ changing anything.
   - `wake.py`, `commands.py`: the engines.
   - `audio.py`, `chimes.py`, `client.py`.
   - `models.py`: model downloads and checksums.
-- `deploy/`: `install.sh`, systemd units and `*.env.example`.
+- `deploy/`: `install.sh`, systemd units and `*.env.example`. Also the plug's setup, run by hand:
+  `x100-mqtt-setup.sh` (the broker, and the bridge's login) and `x100-backstop.sh check|on|off`.
 - `tools/make_release.py`: builds the release zip.
 
 ## The X100-4K's quirks
@@ -109,14 +110,17 @@ the wall.
     the wall and then boots undisturbed.
   - Silent power-ups were fine (twice before, and twice more on 15 October). It says nothing
     unprompted as it powers up: `x100ctl listen` heard nothing across a 10 s cut on 15 October.
-  - Afterwards, its standby sometimes answers everything as if it were on (input HDMI 1, volume 9,
-    mute off) until it's next started. Nothing the bridge can ask tells that standby from on. Seen 8
-    and 13 minutes after one power-up on 15 October, but not 9 minutes after the next. Seen again
-    10 minutes after a power-up through the plug on 6 December, drawing 14-15 W, but not 65 s after
-    the power-up before it. Its remote starts it from there, and so did a serial "on", once, on 6
-    December: `x100ctl trace on` showed an ordinary start (only the power query answered from 1 s to
-    44 s, then on from 46 s), and so did its draw (a dip to 10 W, then 148 W about 17 s after the
-    "on").
+  - Afterwards, its standby often answers everything as if it were on (input HDMI 1, volume 6 or 9,
+    mute off) until it's next started. Nothing the bridge can ask tells that standby from on, but
+    the plug's watts do (below). After 4 of the 6 power-ups checked:
+    - 15 October: seen 8 and 13 minutes after one power-up, but not 9 minutes after the next.
+    - 6 December: seen 10 minutes after a power-up through the plug, but not 65 s after the one
+      before it.
+    - 7 December: seen 60 s after the backstop's restart, and 61 s after a 30 s cut by the plug.
+  - Its remote starts it from that standby, and so did a serial "on", all three times traced: on 6
+    December 14 minutes after a power-up, and on 7 December 18 minutes and 61 s after one. Each was
+    an ordinary start. `x100ctl trace on` showed only the power query answering from 1 s to 40-43 s,
+    and on from 45-51 s. Its draw dipped to 7-10 W, then reached 148 W 16-17 s after the "on".
   - A cut short enough to fall between two polls looks like nothing happened: it answers again by the
     next poll, and booting looks just like starting up. In the simulator, that poll's question about
     the input hangs it. It was first blamed for the 14 October hang, but none has been seen since
@@ -168,9 +172,12 @@ the wall.
     the remote got no reaction at all, in the 2 and 5 minutes after the hang was found.
 - **It misses a reply to the power query now and then:** about once a day at one check every 2 s,
   from 21 October. On 24 October it stayed on throughout one, so it wasn't a power cut.
-- **It draws about 150 W when on, and about 12 W in standby,** whichever kind of standby (measured
-  through the plug on 2 November). Its digital audio port glows red in standby. So the plug's
-  reading tells on from standby, but not one standby from another.
+- **It draws about 150 W when on, and about 12 W in standby** (measured through the plug on 2
+  November). Its digital audio port glows red in standby. So the plug's reading tells on from
+  standby. It may tell one standby from another too, but that isn't settled:
+  - The standby that answers like on drew a steady 14-15 W for over 13 minutes, both times it was
+    watched (6 and 7 December). The ordinary standby just before each drew 11.5-12.8 W. But fan
+    runs in standby draw 13-15 W too, for about 10 minutes.
   - A start, by a serial "on" or its remote (9 recorded from 11 to 16 November): a dip to 6–9 W,
     then 25–42 W for about 11 s, then about 150 W some 17 s after the "on".
   - An "off" falls below 25 W within a second (once with one reading of 47 W on the way), then to
@@ -203,13 +210,21 @@ the wall.
     the projector is next started, and none of these rules apply until then. install.sh keeps an
     existing bridge.env, so Nick's needs the line adding by hand.
   - **After a power cut, or whenever the bridge starts:** until a reading shows a standby or a start,
-    a reading of "on" isn't believed for "on" or an input. They get NOT_IN_OPERATION, saying since
-    when and to start it with its remote this once, and nothing is sent. "Off" goes out as usual.
+    a reading of "on" isn't believed for "on" or an input. They get NOT_IN_OPERATION (`looks_on`),
+    saying since when and to start it with its remote this once, and nothing is sent. "Off" goes out
+    as usual.
     - Any start counts, not just the Pi's: on 18 October a restart for a new build found that
       standby, hours after a wall power-cycle, and took it for on.
     - The price: after a restart while it really is on, "on" gets that answer instead of "ok".
-    - A serial "on" from that standby worked once, on 6 December (above). Sending it there, rather
-      than refusing, would change the power rules: it needs more than one trace, and Nick's agreement.
+    - With `X100_PLUG_STATE` and fresh readings showing standby power (25 W or less), a reading of
+      "on" is that standby, and is taken for standby at once. "On" then goes out from there, as from
+      any standby, with the usual check 2 s later (`_check_not_cold`, `_standby_watts`). Nick agreed
+      this on 7 December, after the three traces above. Built since 6242a37a, not yet installed.
+      Without fresh readings it still refuses, as nothing else tells that standby from on.
+    - Before that, the reading was taken for on first, which logged a start by its remote that never
+      happened ("the bridge didn't start it") and ended the standby period, then went back to
+      standby by the watts. Seen on 7 December. Without the plug, that line now says it may be the
+      standby that answers like on.
   - **Counts a start seen from what looked like on** (that standby), so an "off" after it is held as
     usual. For the 120 s after any start it has seen, it keeps reading everything, not just the power
     query, because its answers dip like standby as it starts.
@@ -273,19 +288,18 @@ the wall.
       as without a plug.
   - **Can tell on from standby by the plug's watts, with `X100_PLUG_STATE=true`.** It's off by
     default. It began as an experiment, and since 17 November it has stopped the standby hangs
-    (above), so use it with the X100-4K. While the plug's readings are fresh, the bridge asks the
-    projector nothing except what a command needs: no polls, no power checks, and no reading before
-    "on".
+    (above), so use it with the X100-4K. README.md and bridge.env.example say so. While the plug's
+    readings are fresh, the bridge asks the projector nothing except what a command needs: no polls,
+    no power checks, and no reading before "on".
     - The bands: standby at 25 W or less (`X100_PLUG_STANDBY_WATTS`), on at 50 W or more
       (`X100_PLUG_ON_WATTS`). In between, it's starting up or going off, whichever way it was
       heading. In between for longer than 90 s (`plug_follow_seconds`), it's on (a dim picture, say),
       unless the bridge switched it off. The real draw while starting and stopping isn't known yet.
     - After "on", it still checks once that volume has stopped answering, so a hang gets an answer
       at once.
-    - It still takes one full reading when it starts and after the quiet that follows a cut. The
-      watts can't tell the standby that answers like on from an ordinary one, and whether a serial
-      "on" is safe from that one isn't known. If the reading shows it, "on" is refused with
-      `looks_on` until the projector has been started with its remote.
+    - It still takes one full reading when it starts and after the quiet that follows a cut. If
+      that reading says on while the watts say standby, it's the standby that answers like on, and
+      "on" goes out from there (above).
     - A start by its remote is seen from the watts, and starts the 120 s hold.
     - With no reading for 180 s (`plug_stale_seconds`; the plug sends one about once a minute), it
       asks the projector as without the plug, and logs that. It logs again when the readings are back.
@@ -304,8 +318,9 @@ the wall.
       "restarting" at once (an answer that's ok, and deferred). If the draw changes before the cut,
       it doesn't cut.
     - Then: the plug off (MQTT control: `off` on `<prefix>/command/switch:0`), back on 30 s later
-      (`X100_BACKSTOP_OFF_SECONDS`), the usual quiet and one reading, and "on" from an ordinary
-      standby only. Not from the standby that answers like on.
+      (`X100_BACKSTOP_OFF_SECONDS`), the usual quiet and one reading, and "on" from standby. Since
+      7 December that includes the standby that answers like on, by the watts (above). Before, it
+      sent no "on" from there.
     - Also when asked: "restart the projector" or "reboot the projector" (the op `restart`), then
       "on" too.
     - Never while it draws over 25 W, or has in the last 30 s (`backstop_calm_seconds`), or while
@@ -450,7 +465,7 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-06)
+## Open items (as of 2026-12-07)
 
 - **The standby hangs stopped once the bridge asked nothing in standby.** The hang test ran from
   18 October to 5 December, and is closed.
@@ -485,7 +500,10 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     - 46: on 17 November its remote started it as usual 46 s after the power returned.
     - 65: on 6 December, after a restart of the plug, the bridge's full reading at the end of its
       60 s wait came about 65 s after the power returned. It found an ordinary standby, and was
-      fine. That's the earliest question known to be safe.
+      fine.
+    - 60-61: on 7 December, the backstop's reading at the end of its 60 s wait, and a trace's
+      reading and serial "on" 61 s after a cut by the plug, were fine. That's the earliest question
+      known to be safe.
     - 80 to 300: on 7 November a full reading and "on" came somewhere in this range after a plug
       power-cycle, and were fine.
     - 480 and more: full readings 8, 9 and 13 minutes after power-ups on 15 October were fine.
@@ -518,7 +536,7 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   - Power-cycling a hang (the backstop): agreed with Nick on 22 November 2026, built, and turned on
     at 21:07 on 6 December (`X100_PLUG_BACKSTOP=true`). With the hangs gone it should seldom act, but
     it would catch one if they come back. Nick set it up himself, with two scripts in his home folder
-    on the Pi (`x100-mqtt-setup.sh`, and `x100-backstop.sh check|on|off`), which aren't in the repo:
+    on the Pi (`x100-mqtt-setup.sh`, and `x100-backstop.sh check|on|off`), now in `deploy/` too:
     - The plug's MQTT control is on. RPC over MQTT stays off.
     - The broker has a login for the bridge, `x100-bridge`, on port 1884, that may publish to
       `x100-plug/command/switch:0` and nothing else. Its password was made up on the Pi and written
@@ -526,14 +544,18 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
       has seen it.
     - The checks in `docs/plug-backstop.md`, with the bridge stopped: the plug ignored an `off` from a
       client without that login, and switched off, and on 30 s later, for the bridge's login.
-    - Not yet tried for real: a restart when asked ("restart the projector"), or one by itself.
+    - A restart when asked worked on 7 December, at 11:22, in standby: the reply at once, the plug
+      off for 30 s, the 60 s wait, one reading. It found the standby that answers like on, so it
+      sent no "on" and there was no picture: the reason for the change above.
+    - Not yet tried for real: a restart by itself, after a hang.
 - **Telling on from standby by the plug's watts (`X100_PLUG_STATE`), on since 17 November.** It
   showed that the questions after an "off" hung it (above).
   - The 25 W and 50 W bands hold against the starts and "off"s recorded from 8 to 16 November (its
     draw, above). From 17 November to 5 December the bridge's `plug:` lines found 16 starts and 16
     "off"s, each with the right cause.
-  - Still off by default in the code, and called an experiment in README.md and
-    `bridge.env.example`.
+  - Still off by default in the code. README.md and `bridge.env.example` no longer call it an
+    experiment, and recommend it for an X100-4K. Making it the default when a plug is set is a
+    possible next step.
 - **A late answer in standby, 17 November.** Twice, at 16:53:54 and 17:34:45, the first reading after
   a restart for a new build got 9 bytes just after its question about the input had timed out
   (600 ms): a reply worth 6 (`05 14 00 03 00 00 00 06 1d`). So its standby seems to answer "input?"
@@ -547,12 +569,19 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   - That day, `x100ctl trace` also read its input as 0x01 for its first minute on, with the Roku's
     picture showing. The bridge read 0x03 (HDMI 1) two minutes later. In October, 0x01 was seen for
     a few seconds just before the picture.
+  - On 7 December both traces read 0x01 the whole time it was on, except once (0x03) as it came on.
+    The bridge read 0x03 at the same moments, and its readings after its restart at 12:04 got the
+    copies again. 0x01 is what the power query answers for on, so a copy of that answer may be
+    taken for the input's. Frames carry no question ID. `x100ctl -v` logs every frame sent and
+    received: a few seconds of it while on, with the bridge stopped, would settle it. If so, the
+    bridge could drop an identical copy after each answer, with a simulator test first.
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
-- **A serial "on" from the standby that looks on worked, once, on 6 December** (its quirks, above).
-  The bridge still refuses "on" there (`looks_on`) and asks for the remote. Sending it instead would
-  change the power rules, so agree it with Nick first. One trace is thin, but the backstop would now
-  catch a hang. That standby has been seen after 2 power-ups, on 15 October and 6 December.
+- **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). Built
+  after 6242a37a, and not yet installed: until then the bridge still refuses "on" there (`looks_on`)
+  and asks for the remote. Once installed, the next restart that finds that standby should end with
+  a picture, with `backstop: done: the projector has started, from the standby that answers as if
+  it were on` in the log.
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.

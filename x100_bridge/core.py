@@ -704,8 +704,15 @@ class BridgeCore:
                 else:
                     power = PowerState.WARMING  # never resent: a second "on" while it starts can hang it
         prev = self.state.power
+        cold = None if adjusted or power != PowerState.ON else self._standby_watts()
+        if cold is not None:  # it answers as if on, but draws standby power: the standby after some power cuts
+            power, adjusted = PowerState.OFF, f"the plug: {cold:.0f} W: the standby that answers as if it were on"
+            if prev != PowerState.ON:  # from on, the line for the change says so
+                log.info("the projector answers as if it were on, but its plug shows standby power (%.0f W): it's the "
+                         "standby that answers as if it were on, after a power cut. 'On' starts it from there, as from "
+                         "any standby", cold)
         if (self._power_query_lies and self.cfg.standby_confirm_seconds > 0 and prev == PowerState.ON
-                and self._sent_off is None):  # after the bridge's own "off", standby is what it expects
+                and self._sent_off is None and cold is None):  # after the bridge's "off", standby is what it expects
             if power == PowerState.OFF and self._confirm_standby_at is None:
                 self._confirm_standby_at = now + self.cfg.standby_confirm_seconds
                 log.info("the projector looks like standby, but it was on: checking again in %.0f s before "
@@ -726,6 +733,9 @@ class BridgeCore:
                 # As it looks while it boots after a power cut, too: then the log can tell which it was.
                 log.info("only the projector's power query answers, and the bridge didn't start it: its remote or "
                          "its own button did, or it's booting after a power blip")
+            elif self._power_query_lies and self._doubt_on:  # without the plug's watts, it can't tell which
+                log.info("the projector answers as if it were on, and the bridge didn't start it: its remote or its "
+                         "own button did, or it's the standby that answers as if it were on, after a power cut")
             else:
                 log.info("the projector is %s, and the bridge didn't start it: its remote or its own button did",
                          "starting up" if power == PowerState.WARMING else "on")
@@ -760,7 +770,11 @@ class BridgeCore:
             else:
                 self._period_began("its remote, or the projector itself, switched it off")
         elif old in standby and power in (PowerState.WARMING, PowerState.ON) and why != "the bridge sent 'on'":
-            self._period_ended("a start the bridge didn't send (its remote, or its own button)")
+            if power == PowerState.ON and self._power_query_lies and self._doubt_on:
+                self._period_ended("a reading of on the bridge didn't cause (its remote, or its own button, or the "
+                                   "standby that answers as if it were on, after a power cut)")
+            else:
+                self._period_ended("a start the bridge didn't send (its remote, or its own button)")
         self.state.set_power(power)
 
     def _count(self, what: str) -> None:
@@ -1000,8 +1014,9 @@ class BridgeCore:
     def _check_not_cold(self, power: PowerState) -> None:
         """After a power cut, the X100-4K's standby can answer just like on (see _doubt_on): until a reading
         has shown it in standby or starting, "on" isn't believed, and nothing is sent that would need it on.
-        Going by its plug's watts, which can't tell one standby from another, the bridge sends no "on" from
-        standby then either: whether that standby takes a serial "on" safely isn't known."""
+        Its plug's watts can tell that standby from on (_standby_watts): then it's in standby, and "on" goes as
+        from any other. A serial "on" started it from that standby all three times it was traced (6 and 7
+        December 2026, once 61 s after its power came back, as the backstop would send it)."""
         if not (self._power_query_lies and self._doubt_on):
             return
         if power == PowerState.ON:
@@ -1009,12 +1024,26 @@ class BridgeCore:
                               "look just the same, and it hasn't been seen in standby or starting since "
                               f"{self._doubt_on}, so the bridge has sent nothing. If it isn't on, start it with "
                               "its remote this once: after that the bridge can tell again", "looks_on")
-        if power == PowerState.OFF and self._by_watts:
-            raise BridgeError("NOT_IN_OPERATION", "the projector's plug shows it in standby, but it answers as if "
-                              "it were on, as its standby can after a power cut, and it hasn't been seen in an "
-                              f"ordinary standby or starting since {self._doubt_on}. Whether it takes the bridge's "
-                              "'on' from there isn't known, so the bridge has sent nothing. Start it with its remote "
-                              "this once: after that the bridge can tell again", "looks_on")
+        if power != PowerState.OFF:
+            return
+        # Standby while it's doubted: only the plug's watts say so, as a reading of standby would clear the doubt.
+        watts = self._standby_watts()
+        if watts is None:  # its readings have just gone stale: what they said may no longer hold
+            raise BridgeError("NOT_IN_OPERATION", "after a power cut the projector's standby can answer just as if it "
+                              "were on, and there are no recent readings from its plug to tell which it is, so the "
+                              "bridge has sent nothing. If it isn't on, start it with its remote this once: after that "
+                              "the bridge can tell again", "looks_on")
+        log.info("sending 'on' from the standby that answers as if it were on, after a power cut: its plug shows "
+                 "standby power (%.0f W)", watts)
+
+    def _standby_watts(self) -> Optional[float]:
+        """While a reading of on is doubted (see _doubt_on), what the projector draws, if its plug's fresh readings
+        show standby power: then it's the standby that answers as if it were on, as on draws about 150 W. None if
+        they don't, or there are none."""
+        if not (self._power_query_lies and self._doubt_on and self.cfg.plug_state and self._watts_fresh()):
+            return None
+        watts = self._plug_watts
+        return watts if watts is not None and watts <= self.cfg.plug_standby_watts else None
 
     @staticmethod
     def _validate(kind: str, value: Any) -> None:
@@ -1716,7 +1745,8 @@ class BridgeCore:
                              "bridge sent no 'on'")
 
     def _bs_start_it(self) -> None:
-        """Its power is back, and the quiet is over: one reading, then "on", from an ordinary standby only."""
+        """Its power is back, and the quiet is over: one reading, then "on" from standby. With fresh readings from the
+        plug, that includes the standby that answers as if it were on (see _check_not_cold)."""
         self._bs_to("starting")
         self._serial_begin("backstop")
         outcome, warn = "", False
@@ -1724,11 +1754,13 @@ class BridgeCore:
             power = self._current_power()
             if power == PowerState.OFF:
                 self._check_not_cold(power)
+                cold = bool(self._doubt_on)
                 self._send_on()
                 if self._power_query_lies:
                     self._confirm_start()  # raises if it didn't start: see _hang_answer
                 self._count("restarts that worked")
-                outcome = "done: the projector has started"
+                outcome = "done: the projector has started" + (
+                    ", from the standby that answers as if it were on" if cold else "")
             elif power == PowerState.ON and self._doubt_on:
                 outcome = ("no 'on': after the restart its standby answers as if it were on, as after some power cuts. "
                            "Start it with its remote this once")
@@ -1921,7 +1953,8 @@ class BridgeCore:
             return
         power = self._settle_power(reading.state)
         if not was_connected:
-            log.info("projector reachable (power %s)", reading.describe())
+            taken = f", taken as {power.value}" if power != reading.state else ""
+            log.info("projector reachable (power %s%s)", reading.describe(), taken)
         if power != PowerState.ON:
             return
         getters = [("volume", self.proj.volume), ("muted", self.proj.muted)]
