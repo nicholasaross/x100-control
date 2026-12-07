@@ -219,8 +219,8 @@ the wall.
     - With `X100_PLUG_STATE` and fresh readings showing standby power (25 W or less), a reading of
       "on" is that standby, and is taken for standby at once. "On" then goes out from there, as from
       any standby, with the usual check 2 s later (`_check_not_cold`, `_standby_watts`). Nick agreed
-      this on 7 December, after the three traces above. Built since 6242a37a, not yet installed.
-      Without fresh readings it still refuses, as nothing else tells that standby from on.
+      this on 7 December, after the three traces above. In build a9e3a9ea, installed at 12:31 that
+      day. Without fresh readings it still refuses, as nothing else tells that standby from on.
     - Before that, the reading was taken for on first, which logged a start by its remote that never
       happened ("the bridge didn't start it") and ended the standby period, then went back to
       standby by the watts. Seen on 7 December. Without the plug, that line now says it may be the
@@ -437,8 +437,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
 - **Tags so far:** `build-94bd0861`, `build-e776ca5b`, `build-df034892`, `build-91c5549f`,
-  `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, and `build-6242a37a`, the build installed
-  since 19:07 on 22 November.
+  `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, `build-6242a37a`, and `build-a9e3a9ea`, the
+  build installed since 12:31 on 7 December.
 
 ## Working with Nick
 
@@ -475,7 +475,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     October, at one check every 2 s, it was 4 of 9. So neither change stopped it.
   - **Since 16:53 on 17 November:** build 2d0dd24e (3dc308bf since 17:34: the "Give it a minute"
     reply, and serial times without the pause between commands; 6242a37a since 19:07 on 22
-    November: the backstop, off, and the hold after a start timed from the start its draw shows),
+    November: the backstop, off, and the hold after a start timed from the start its draw shows;
+    a9e3a9ea since 12:31 on 7 December: "on" from the standby that answers like on, by the watts),
     with `X100_PLUG_MQTT=127.0.0.1:1884`, `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and
     `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env (the old one is kept beside it, as
     `bridge.env.bak-20261117-164935`). While the plug's readings are fresh, the bridge asks the
@@ -577,11 +578,11 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     bridge could drop an identical copy after each answer, with a simulator test first.
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
-- **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). Built
-  after 6242a37a, and not yet installed: until then the bridge still refuses "on" there (`looks_on`)
-  and asks for the remote. Once installed, the next restart that finds that standby should end with
-  a picture, with `backstop: done: the projector has started, from the standby that answers as if
-  it were on` in the log.
+- **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). In build
+  a9e3a9ea, installed at 12:31 that day. Not yet seen on the real projector: the next restart, or
+  voice "on", that finds that standby should end with a picture. The log should say `sending 'on'
+  from the standby that answers as if it were on`, and for a restart, `backstop: done: the projector
+  has started, from the standby that answers as if it were on`.
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.
