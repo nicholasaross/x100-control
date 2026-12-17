@@ -394,7 +394,7 @@ def test_an_off_still_waiting_is_dropped_once_it_has_gone_off(x100, caplog):
         assert core.submit_and_wait(OFF)["deferred"]
         press_remote(x100)
         assert wait_for(lambda: core.state.power == PowerState.OFF, limit=2)
-        time.sleep(0.4)  # longer than a start's dips (standby_confirm_seconds): it really is off
+        time.sleep(1.0)  # well past a start's dips (standby_confirm_seconds), and a check or two: it really is off
         x100.state.hang_if_off_within = 2.9
         press_remote(x100)
         time.sleep(4.0)  # past the first start's hold, and the second's
