@@ -73,6 +73,7 @@ def test_the_bridge_says_in_a_word_why_it_refused():
     (Result(True), ON, "ok"),
     (Result(True, deferred=True), OFF, "queued_off"),
     (Result(True, deferred=True), ON, "queued_on"),
+    (Result(True, deferred=True, reason="queued_on_held"), ON, "queued_on_held"),
     (Result(True, deferred=True), [{"op": "input", "value": "HDMI 2"}], "queued"),
     (Result(False, "ENDPOINT_UNREACHABLE", "plug off", reason="plug_off"), ON, "plug_off"),
     (Result(False, "ENDPOINT_UNREACHABLE", "an older bridge"), ON, "unreachable"),
@@ -123,6 +124,7 @@ def test_without_its_clip_a_reply_plays_the_chime_it_stands_in_for():
     assert pick_sound("plug_off", {"plug_off": clip}, tones) is clip
     assert pick_sound("plug_off", {}, tones) is tones["fail"]
     assert pick_sound("queued_off", {}, tones) is tones["queued"]
+    assert pick_sound("queued_on_held", {}, tones) is tones["queued"]
     assert pick_sound("ok", {"plug_off": clip}, tones) is tones["ok"]
     assert chime_for("unclear") == "unclear" and chime_for("anything_else") == "fail"
     # A restart under way is accepted, and waits: the level notes. One that can't be done: the falling notes.

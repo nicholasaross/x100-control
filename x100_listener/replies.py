@@ -32,6 +32,8 @@ log = logging.getLogger("x100.listener.replies")
 LINES: Dict[str, str] = {
     "queued_off": "Righto. It'll go off in a minute or two.",       # held after a start: it waits
     "queued_on": "Righto. It'll come on in a few seconds.",          # just switched off: it waits
+    # It has been switched on and off again within 2 minutes: an "on" waits until they're up.
+    "queued_on_held": "Righto. It's only just been switched, so it'll come on in a minute or two.",
     "plug_off": "The plug's switched off, so it's got no power. Not my fault, mate.",
     "plug_checking": "The plug's just restarted. Try again in a few seconds.",
     "booting": "The power's only just come back. Give it a few minutes.",

@@ -34,7 +34,8 @@ The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
   that don't come back), and that "on" from the standby that answers like on needs the plug's watts. And
   the hold after a start, timed from the remote's start when the bridge's "on" didn't take, and from the
   latest start when it went off and on again. An "off" waiting out that hold is dropped once the projector
-  has gone off some other way.
+  has gone off some other way. An "on" after that waits too, rather than being taken for done: it's sent
+  once the hold is over, asks nothing meanwhile, and is dropped if the projector comes on first.
 * `test_logging.py` – the log: the serial traffic in words, bytes sent unasked, what the plug's draw
   says the projector did (from the real readings of 9 to 17 November), the standby period lines and
   hangs, the daily totals, the reply the listener played, and the plug recorder.
