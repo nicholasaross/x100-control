@@ -176,13 +176,16 @@ class Config:
     # 2 minutes after it went off, on Nick's), leaves the projector alone as after any cut, reads it once, and sends
     # "on" again from an ordinary standby. Also when asked ("restart the projector"), and then "on" afterwards too.
     # Never while it draws more than plug_standby_watts, or has in the last backstop_calm_seconds, or while its draw
-    # is changing, or within start_hold_seconds of a start or an "off" its draw showed. Never without fresh readings
-    # from the plug, or a way to switch it (a broker login, plug_control_user). By itself, at most once per hang: if
-    # the "on" after it hangs too, it stops, and doesn't again until the projector has next started. Asking still
-    # works. A plug that doesn't report the switch within backstop_switch_seconds is given up on, and its "on" is
-    # sent again every backstop_switch_seconds until its power is back, for up to backstop_power_back_seconds. What
-    # it's doing is noted in state_dir, so that a bridge restarted in the middle of it still leaves the booting
-    # projector alone.
+    # is changing, or within start_hold_seconds of a start or an "off" its draw showed: a restart that comes too soon
+    # for that is promised, and done once it may be, unless the projector starts, or "off" is asked, or its power is
+    # cut some other way meanwhile, and never more than backstop_wait_seconds after it was promised. (Until 17 December
+    # 2026 it was refused, and had to be asked for again.) Never without fresh readings from the plug, or a way to
+    # switch it (a broker login, plug_control_user). By itself, at most once per hang: if the "on" after it hangs too,
+    # it stops, and doesn't again until the projector has next started. Asking still works. A plug that doesn't report
+    # the switch within backstop_switch_seconds is given up on, and its "on" is sent again every
+    # backstop_switch_seconds until its power is back, for up to backstop_power_back_seconds. What it's doing is noted
+    # in state_dir, so that a bridge restarted in the middle of it still leaves the booting projector alone (one that
+    # was only waiting is forgotten: nothing has been cut yet).
     plug_backstop: bool = False
     plug_control_user: str = ""
     plug_control_password: str = ""
@@ -191,6 +194,7 @@ class Config:
     backstop_calm_seconds: float = 30.0
     backstop_switch_seconds: float = 10.0
     backstop_power_back_seconds: float = 180.0
+    backstop_wait_seconds: float = 180.0
     state_dir: str = ""
     warmup_seconds: float = 90.0
     cooldown_seconds: float = 5.0
@@ -300,7 +304,8 @@ class BridgeError(Exception):
     "booting", "booting_minute", "unreachable", "not_started", "just_started", "looks_on", "projector_off",
     "refused", and from the backstop, "restart_busy", "restart_on", "restart_wait", "restart_unable",
     "restart_failed" or "hung_again". An answer that's ok can carry one too (see _ack): "restarting" (it was hung,
-    and is being restarted at the wall) or "restart" (as asked), and after a restart, the news of how it went."""
+    and is being restarted at the wall) or "restart" (as asked), "restarting_soon" or "restart_soon" (the same, but
+    not for a minute or two, as it's only just been switched), and after a restart, the news of how it went."""
 
     def __init__(self, code: str, message: str, reason: str = ""):
         super().__init__(message)
@@ -440,8 +445,9 @@ class BridgeCore:
         # The backstop (see Config), which restarts a hung projector at the wall, through its plug.
         self._switch = plug_switch
         self._bs_state = ""            # "" (nothing doing), "verdict" (waiting for its draw to confirm a hang),
-        # "off_sent", "off", "on_sent" (the plug told to switch), "booting", "starting" (its "on" after), or "resume"
-        # (a bridge restarted in the middle of one, waiting for the plug's first reading)
+        # "waiting" (until it may cut its power, as it went off a moment ago, say), "off_sent", "off", "on_sent" (the
+        # plug told to switch), "booting", "starting" (its "on" after), or "resume" (a bridge restarted in the middle
+        # of one, waiting for the plug's first reading)
         self._bs_since = 0.0           # when it got there (time.monotonic)
         self._bs_found = ""            # how this one began: "a hang", or "asked"
         self._bs_found_at = 0.0        # and when (time.monotonic)
@@ -926,8 +932,10 @@ class BridgeCore:
         value = op.get("value")
         if kind not in OP_KINDS:  # before touching the projector, so a typo isn't reported as "unreachable"
             raise BridgeError("INVALID_DIRECTIVE", f"unknown op {kind!r}")
-        if self._bs_state and self._while_restarting(kind, value):
-            return False
+        if self._bs_state:
+            answer = self._while_restarting(kind, value)
+            if answer is not None:
+                return answer
         if not self.cfg.one_way:
             self._check_link()
         if kind == "restart":
@@ -965,10 +973,8 @@ class BridgeCore:
                     return self._defer(op, PowerState.OFF, cmd_id)
                 self._check_not_cold(power)
                 self._send_on()
-                if self._power_query_lies and not self._confirm_start():
-                    self._reply_reason = "restarting"
-                    return True  # the backstop has it: the "on" goes again once it has restarted
-                return False
+                # If it's hung, and the backstop has it, it's deferred: the "on" goes again once it has restarted.
+                return self._power_query_lies and not self._confirm_start()
             if power in (PowerState.OFF, PowerState.COOLING):
                 return False
             if power == PowerState.WARMING or self._settling() or self._start_held():
@@ -1595,7 +1601,8 @@ class BridgeCore:
 
     def _bs_refusal(self, now: float) -> Tuple[str, str]:
         """Why the backstop may not cut the projector's power now, if it may not (see Config): a reason, for the
-        listener ("restart_unable", "restart_on" or "restart_wait"), and words for the log. ("", "") if it may."""
+        listener, and words for the log. ("", "") if it may. "restart_soon" passes with time alone, so the restart
+        waits for it (_bs_wait). "restart_wait" may too, but most likely the projector is starting."""
         cfg = self.cfg
         if not cfg.plug_backstop:
             return "restart_unable", "the backstop is off (X100_PLUG_BACKSTOP)"
@@ -1608,14 +1615,23 @@ class BridgeCore:
         watts = self._plug_watts or 0.0
         if watts > cfg.plug_standby_watts or self._plug_calm_since is None:
             return "restart_on", f"it's drawing {watts:.0f} W, more than in standby"
-        for at, what in ((self._plug_off_at, "went off"), (self._plug_start_at, "started")):
-            if at is not None and now - at < cfg.start_hold_seconds:
-                return "restart_wait", f"its draw showed it {what} {now - at:.0f} s ago"
-        if now - self._plug_calm_since < cfg.backstop_calm_seconds:
-            return "restart_wait", f"it drew more than in standby until {now - self._plug_calm_since:.0f} s ago"
         if self._plug_watch.phase == "starting":
             return "restart_wait", "its draw is changing: something has just reached it (its remote, say)"
+        for at, what in ((self._plug_off_at, "went off"), (self._plug_start_at, "started")):
+            if at is not None and now - at < cfg.start_hold_seconds:
+                return "restart_soon", f"its draw showed it {what} {now - at:.0f} s ago"
+        if now - self._plug_calm_since < cfg.backstop_calm_seconds:
+            return "restart_soon", f"it drew more than in standby until {now - self._plug_calm_since:.0f} s ago"
         return "", ""
+
+    def _bs_wait(self) -> str:
+        """Too soon to cut its power ("restart_soon"): wait until it may be (see _backstop_step). Returns when that
+        should be, for the log."""
+        ends = [at + self.cfg.start_hold_seconds for at in (self._plug_off_at, self._plug_start_at) if at is not None]
+        if self._plug_calm_since is not None:
+            ends.append(self._plug_calm_since + self.cfg.backstop_calm_seconds)
+        self._bs_to("waiting")
+        return self._stamp(max(ends, default=time.monotonic()))
 
     def _hang_answer(self) -> Optional[BridgeError]:
         """A hung "on" (see _confirm_start): the answer to raise, or None if the backstop takes it on."""
@@ -1637,18 +1653,26 @@ class BridgeCore:
                                "won't restart it by itself until it has started. Switch it off at the wall for 2 "
                                "minutes", reason)
         reason, refusal = self._bs_refusal(time.monotonic())
-        if refusal:
+        soon = reason == "restart_soon"
+        if refusal and not soon:
             log.info("backstop: not restarting it: %s", refusal)
             return today
         self._bs_begin("a hang", on_at=self._sent_on)
+        self._reply_reason = "restarting_soon" if soon else "restarting"
         log.info("backstop: volume still answered %s after the bridge's 'on'. If its draw shows no change by %s after "
-                 "the 'on', it's hung, and the bridge will restart it at the wall", self._span(self.cfg.start_check_seconds),
-                 self._span(self.cfg.plug_cause_seconds))
+                 "the 'on', it's hung, and the bridge will restart it at the wall%s", self._span(self.cfg.start_check_seconds),
+                 self._span(self.cfg.plug_cause_seconds), f", but not yet: {refusal}" if soon else "")
         return None
 
     def _restart_asked(self) -> bool:
         """"Restart the projector": the same rules, but no hang to wait for. Deferred: it comes on afterwards."""
         reason, refusal = self._bs_refusal(time.monotonic())
+        if reason == "restart_soon":
+            self._bs_begin("asked")
+            log.info("backstop: asked to restart the projector, but %s: waiting until %s, then restarting it at the "
+                     "wall", refusal, self._bs_wait())
+            self._reply_reason = reason
+            return True
         if refusal:
             log.info("backstop: not restarting it, as asked: %s", refusal)
             raise BridgeError("NOT_IN_OPERATION", f"the bridge won't restart the projector at the wall now: {refusal}",
@@ -1663,19 +1687,24 @@ class BridgeCore:
         self._reply_reason = "restart"
         return True
 
-    def _while_restarting(self, kind: Any, value: Any) -> bool:
-        """A command while the backstop is at work. True if that's all it needed: it's answered ok. "Off" before the
-        cut calls the restart off; after it, the restart goes on, but with no "on" at the end. Anything else waits."""
+    def _while_restarting(self, kind: Any, value: Any) -> Optional[bool]:
+        """A command while the backstop is at work. What _apply should answer (whether it's deferred), or None to carry
+        on with the command. "Off" before the cut calls the restart off; after it, the restart goes on, but with no
+        "on" at the end. "On" while the restart waits gets the same answer again: it comes on after the restart, and
+        an "on" now could be one too many. Anything else is turned away until it's over."""
         want = str(value).upper() if kind == "power" else ""
+        if self._bs_state == "waiting" and (want == "ON" or kind == "restart"):
+            self._reply_reason = "restarting_soon" if self._bs_on_at is not None else "restart_soon"
+            return True
         if want == "OFF":
-            if self._bs_state == "verdict":
+            if self._bs_state in ("verdict", "waiting"):
                 self._bs_end("'off' asked: not cutting its power")
-                return False  # and on to the "off" itself, as after any hang
+                return None  # and on to the "off" itself, as after any hang
             if self._bs_then_on:
                 log.info("backstop: 'off' asked: once its power is back, the bridge won't switch it on")
                 self._bs_then_on = False
                 self._note_cycle()
-            return True
+            return False
         if want == "ON" and not self._bs_then_on:
             log.info("backstop: 'on' asked again: once its power is back, the bridge will switch it on after all")
             self._bs_then_on = True
@@ -1713,18 +1742,35 @@ class BridgeCore:
                              "its power", news="restart_unable")
             elif self._plug_ignored_on is not None and self._plug_ignored_on == self._bs_on_at:
                 reason, refusal = self._bs_refusal(now)
+                hung = (f"the projector is hung (volume still answered {self._span(self.cfg.start_check_seconds)} after "
+                        f"the bridge's 'on', and its draw showed no change by {self._span(self.cfg.plug_cause_seconds)})")
+                if reason == "restart_soon":
+                    log.warning("backstop: %s, but %s: waiting until %s, then restarting it at the wall", hung, refusal,
+                                self._bs_wait())
+                    return
                 if refusal:
                     self._bs_end(f"not cutting its power after all: {refusal}",
                                  news="restart_unable" if reason == "restart_unable" else "")
                     return
-                log.warning("backstop: the projector is hung (volume still answered %s after the bridge's 'on', and its "
-                            "draw showed no change by %s): switching its plug off for %s",
-                            self._span(self.cfg.start_check_seconds), self._span(self.cfg.plug_cause_seconds),
-                            self._span(self.cfg.backstop_off_seconds))
+                log.warning("backstop: %s: switching its plug off for %s", hung, self._span(self.cfg.backstop_off_seconds))
                 if not self._bs_cut():
                     self._bs_end("gave up: it couldn't tell the plug to switch off", news="restart_unable", warn=True)
             elif self._bs_on_at is None or now - self._bs_on_at > 2 * self.cfg.plug_cause_seconds:
                 self._bs_end("its draw changed after the bridge's 'on' after all: not cutting its power")
+        elif state == "waiting":
+            reason, refusal = self._bs_refusal(now)
+            if self._plug_output is False or self._plug_unpowered or self._quiet():
+                self._bs_end("its power was cut meanwhile, by something else: not cutting it again")
+            elif reason == "restart_on" or (self._plug_start_at or 0.0) > self._bs_found_at:
+                self._bs_end("it has started meanwhile, so there's nothing to restart: not cutting its power")
+            elif now - self._bs_found_at >= self.cfg.backstop_wait_seconds:  # long after it was asked for
+                self._bs_end(f"gave up waiting to restart it: {refusal or 'it took too long'}", news="restart_unable",
+                             warn=True)
+            elif not refusal and not self._link_down():
+                log.warning("backstop: the wait is over: switching its plug off for %s",
+                            self._span(self.cfg.backstop_off_seconds))
+                if not self._bs_cut():
+                    self._bs_end("gave up: it couldn't tell the plug to switch off", news="restart_unable", warn=True)
         elif state == "off_sent":
             if self._plug_output is False:
                 self._count("restarts")

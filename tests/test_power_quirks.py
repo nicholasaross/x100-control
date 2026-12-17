@@ -1807,7 +1807,7 @@ def test_without_fresh_readings_from_the_plug_the_standby_that_looks_on_still_ge
 # ---------------------------------------------------------------------------- the backstop: a restart at the wall
 
 BACKSTOP = dict(WATTS, plug_backstop=True, plug_cause_seconds=1.0, backstop_off_seconds=0.3, backstop_calm_seconds=0.5,
-                backstop_switch_seconds=0.5, backstop_power_back_seconds=3.0)
+                backstop_switch_seconds=0.5, backstop_power_back_seconds=3.0, backstop_wait_seconds=4.0)
 RESTART = [{"op": "restart"}]
 
 
@@ -1926,14 +1926,12 @@ def test_the_plug_can_cut_a_projector_thats_on_so_the_backstop_wont(x100):
         time.sleep(0.5)
         assert core.submit_and_wait(OFF)["ok"]
         assert wait_for(lambda: core._plug_off_at is not None, limit=2)  # its draw showed the "off"
-        refused = core.submit_and_wait(RESTART)
-        assert not refused["ok"] and refused["reason"] == "restart_wait" and "went off" in refused["message"]
-        assert switch.sent == []
-        time.sleep(1.0)  # past the hold after the "off" (1 s here, 2 minutes on the Pi)
-        assert core.submit_and_wait(RESTART)["reason"] == "restart"
-        assert switch.sent == ["off"]
-        with x100.state.lock:
-            x100.state.power_cut()  # and what it did: the projector lost its power, as it would have mid-film
+        assert core.submit_and_wait(RESTART)["reason"] == "restart_soon"
+        assert switch.sent == []  # not until the 2 minutes after the "off" are up (1 s here): see below
+        time.sleep(max(0.0, core._plug_off_at + 0.8 - time.monotonic()))
+        assert switch.sent == [] and x100.state.powered
+        assert wait_for(lambda: switch.sent == ["off"], limit=2)
+        assert not x100.state.powered  # and what that does: the projector loses its power, as it would have mid-film
     finally:
         plug.stop()
         core.stop()
@@ -1958,18 +1956,166 @@ def test_an_on_its_draw_reacted_to_isnt_taken_for_a_hang(x100, caplog):
         core.stop()
 
 
-def test_a_hang_just_after_an_off_isnt_cut(x100):
-    core, plug, switch = backstop_bridge(x100)
+def just_gone_off(core, srv):
+    """Started, past the hold after its start, and then switched off by its remote, as its draw shows."""
+    started_and_settled(core, srv)
+    time.sleep(max(0.0, core._plug_start_at + core.cfg.start_hold_seconds + 0.1 - time.monotonic()))
+    press_remote(srv)
+    assert wait_for(lambda: core._plug_off_at is not None and core.state.power == PowerState.OFF, limit=3)
+
+
+def test_a_hang_just_after_an_off_is_restarted_once_the_2_minutes_are_up(x100, caplog):
+    """On 17 December 2026 an "on" 72 s after an "off" hung it. The backstop may not cut its power within 2 minutes of
+    an "off", so it refused, twice, and Nick had to ask a third time. Now it says it will, and waits them out."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    booting_x100(x100)
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.5)
     try:
-        started_and_settled(core, x100)
-        with x100.state.lock:
-            x100.state.turn_off()  # its remote
-        assert wait_for(lambda: core._plug_off_at is not None and core.state.power == PowerState.OFF, limit=3)
+        just_gone_off(core, x100)
+        went_off = core._plug_off_at
         hung(x100)
         result = core.submit_and_wait(ON)
-        assert not result["ok"] and result["reason"] == "not_started"  # today's answer: no restart this soon
-        time.sleep(1.5)
+        assert result["ok"] and result["deferred"] and result["reason"] == "restarting_soon"  # said at once
+        assert wait_for(lambda: core._bs_state == "waiting", limit=2)  # its draw showed no change: it's hung
         assert switch.sent == []
+        assert wait_for(lambda: switch.sent == ["off"], limit=3)
+        assert time.monotonic() - went_off >= 2.5  # 2 minutes on the Pi
+        assert wait_for(lambda: mock_power(x100) in (PowerState.WARMING, PowerState.ON), limit=5)
+        assert wait_for(lambda: core._bs_state == "", limit=2)
+        assert switch.sent == ["off", "on"] and not x100.state.hung and asked_while_booting(x100) == []
+        lines = said(caplog)
+        assert any(m.startswith("backstop: the projector is hung (") and "but its draw showed it went off" in m
+                   and "waiting until" in m for m in lines)
+        assert any(m.startswith("backstop: the wait is over: switching its plug off") for m in lines)
+        assert any(m.startswith("backstop: done: the projector has started") for m in lines)
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_restart_that_waits_is_called_off_if_it_starts_meanwhile(x100, caplog):
+    """The hazard of waiting: someone gives up and uses the remote. A restart that only watched the clock would cut
+    the power of a projector that's on."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.0)
+    try:
+        just_gone_off(core, x100)
+        result = core.submit_and_wait(RESTART)
+        assert result["ok"] and result["deferred"] and result["reason"] == "restart_soon"
+        press_remote(x100)
+        assert wait_for(lambda: core._bs_state == "", limit=1)  # at once, not when the wait is over
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=3)
+        time.sleep(max(0.0, core._plug_off_at + 2.5 - time.monotonic()))
+        assert switch.sent == [] and mock_power(x100) == PowerState.ON
+        assert any(m.startswith("backstop: it has started meanwhile") for m in said(caplog))
+        switch.switch(False)  # and what the clock alone would have done
+        assert not x100.state.powered
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_while_a_restart_waits_on_gets_the_same_answer_and_off_calls_it_off(x100, caplog):
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.0)
+    try:
+        just_gone_off(core, x100)
+        ons = len(writes(x100, "W 11 00 00"))
+        for ops in (RESTART, ON, RESTART):  # it will come on after the restart anyway, so no "on" goes out now
+            result = core.submit_and_wait(ops)
+            assert result["ok"] and result["deferred"] and result["reason"] == "restart_soon"
+        busy = core.submit_and_wait([{"op": "input", "value": "HDMI 1"}])  # this would switch it on first
+        assert not busy["ok"] and busy["reason"] == "restart_busy"
+        assert len(writes(x100, "W 11 00 00")) == ons
+        off = core.submit_and_wait(OFF)
+        assert off["ok"] and not off["deferred"] and "reason" not in off and core._bs_state == ""
+        time.sleep(max(0.0, core._plug_off_at + 2.5 - time.monotonic()))
+        assert switch.sent == [] and mock_power(x100) == PowerState.OFF
+        assert any(m.startswith("backstop: 'off' asked: not cutting its power") for m in said(caplog))
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_restart_that_waits_is_called_off_by_a_power_cut(x100, caplog):
+    """Someone presses the plug's button instead. That's the restart done: a second cut would come as it boots."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    booting_x100(x100)
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.0)
+    try:
+        just_gone_off(core, x100)
+        assert core.submit_and_wait(RESTART)["reason"] == "restart_soon"
+        with x100.state.lock:
+            x100.state.power_cut()
+        assert wait_for(lambda: core._bs_state == "", limit=1)
+        with x100.state.lock:
+            x100.state.power_restored()
+        time.sleep(max(0.0, core._plug_off_at + 2.5 - time.monotonic()))
+        assert switch.sent == [] and x100.state.powered and asked_while_booting(x100) == []
+        assert any(m.startswith("backstop: its power was cut meanwhile, by something else") for m in said(caplog))
+    finally:
+        plug.stop()
+        core.stop()
+
+
+@pytest.mark.parametrize("back_in_time", [True, False])
+def test_a_restart_that_waits_needs_fresh_readings_and_doesnt_wait_for_ever(x100, caplog, back_in_time):
+    """The plug drops out of touch now and then, for seconds. If its readings aren't back soon after the 2 minutes, it
+    gives up, and says so at the next command: a cut long after it was asked for would take everyone by surprise."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.0, backstop_wait_seconds=3.0)
+    try:
+        just_gone_off(core, x100)
+        assert core.submit_and_wait(RESTART)["reason"] == "restart_soon"
+        plug.sending.clear()  # 1 s without one counts as stale here (3 minutes on the Pi)
+        time.sleep(max(0.0, core._plug_off_at + 2.4 - time.monotonic()))
+        assert switch.sent == [] and core._bs_state == "waiting"  # the wait is over, but it can't see what it draws
+        if back_in_time:
+            plug.sending.set()
+            assert wait_for(lambda: switch.sent == ["off"], limit=1)
+            return
+        assert wait_for(lambda: core._bs_state == "", limit=2)
+        plug.sending.set()
+        assert wait_for(core._watts_fresh, limit=2)
+        assert any(m.startswith("backstop: gave up waiting to restart it: there are no recent readings from the plug")
+                   for m in said(caplog))
+        told = core.submit_and_wait(OFF)
+        assert told["ok"] and told["reason"] == "restart_unable"
+        time.sleep(0.5)
+        assert switch.sent == []
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_restart_that_waits_holds_off_while_its_draw_is_changing(x100, monkeypatch):
+    """A dip may be a start, seconds before its draw rises, so it's no time to cut its power. Some dips come to nothing
+    (minutes after 4 of 8 "off"s in November 2026): once it's clear this is one of those, the restart goes ahead."""
+    monkeypatch.setattr("x100_bridge.plugwatch.REACTED_SECONDS", 1.5)  # how long that takes: 20 s on the Pi
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=2.0)
+    try:
+        just_gone_off(core, x100)
+        assert core.submit_and_wait(RESTART)["reason"] == "restart_soon"
+        time.sleep(max(0.0, core._plug_off_at + 1.5 - time.monotonic()))
+        plug.draw[PowerState.OFF] = 9.5
+        time.sleep(max(0.0, core._plug_off_at + 2.5 - time.monotonic()))
+        assert core._plug_watch.phase == "starting" and core._bs_state == "waiting" and switch.sent == []
+        assert wait_for(lambda: switch.sent == ["off"], limit=2)
+        assert core._today["plug step"] == 1
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_asked_to_restart_it_while_its_draw_is_changing_it_doesnt_promise_to(x100):
+    """Something has just reached it, its remote say: most likely it's starting, so there'd be nothing to restart."""
+    core, plug, switch = backstop_bridge(x100)
+    try:
+        plug.draw[PowerState.OFF] = 7.5  # the dip as it starts
+        assert wait_for(lambda: core._plug_watch.phase == "starting", limit=1)
+        refused = core.submit_and_wait(RESTART)
+        assert not refused["ok"] and refused["reason"] == "restart_wait" and "is changing" in refused["message"]
+        assert core._bs_state == "" and switch.sent == []
     finally:
         plug.stop()
         core.stop()

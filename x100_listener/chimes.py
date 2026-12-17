@@ -9,7 +9,7 @@
 
 With spoken replies (replies.py), the player is also asked for those by name ("plug_off", say). It
 plays the clip, or if there isn't one, the chime it stands in for: "queued" for the "queued_..."
-replies and the restarts that are under way ("restart", "restarting"), and "fail" for the rest.
+replies and the restarts that are under way or promised (QUEUED_REPLIES), and "fail" for the rest.
 
 ``listener.py`` only needs the ``ChimePlayer`` interface, so a remote speaker
 (an ESP32 board, say) can play them instead.
@@ -37,7 +37,7 @@ CHIMES = {
 TAIL = 0.15  # keep ignoring the mic this long after a chime ends (room echo)
 
 
-QUEUED_REPLIES = ("restart", "restarting")  # accepted: it comes on once it has restarted
+QUEUED_REPLIES = ("restart", "restarting", "restart_soon", "restarting_soon")  # accepted: it comes on afterwards
 
 
 def chime_for(kind: str) -> str:
