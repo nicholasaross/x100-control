@@ -484,8 +484,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
 - **Tags so far:** `build-94bd0861`, `build-e776ca5b`, `build-df034892`, `build-91c5549f`,
-  `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, `build-6242a37a`, `build-a9e3a9ea`, and
-  `build-3c55fa0d`, the build installed since 11:18 on 17 December.
+  `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, `build-6242a37a`, `build-a9e3a9ea`,
+  `build-3c55fa0d`, and `build-8f216d82`, the build installed since 13:32 on 17 December.
 
 ## Working with Nick
 
@@ -524,7 +524,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     reply, and serial times without the pause between commands; 6242a37a since 19:07 on 22
     November: the backstop, off, and the hold after a start timed from the start its draw shows;
     a9e3a9ea since 12:31 on 7 December: "on" from the standby that answers like on, by the watts;
-    3c55fa0d since 11:18 on 17 December: the Wi-Fi check, the waiting "off" and the waiting restart),
+    3c55fa0d since 11:18 on 17 December: the Wi-Fi check, the waiting "off" and the waiting restart;
+    8f216d82 since 13:32 that day: the waiting "on"),
     with `X100_PLUG_MQTT=127.0.0.1:1884`, `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and
     `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env (the old one is kept beside it, as
     `bridge.env.bak-20261117-164935`). While the plug's readings are fresh, the bridge asks the
@@ -640,8 +641,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   look for its lines in `journalctl -u x100-wifi-watch` after the Pi next drops out. The waiting restart
   hasn't been needed yet either: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
-  day with Nick's OK (its quirks, above: the 120 s after a start). Not yet installed, nor seen on the real
-  projector. One gap is left, as too rare to matter: by the plug's watts, if it goes off again within
+  day with Nick's OK (its quirks, above: the 120 s after a start). In build 8f216d82, installed at 13:32.
+  Not yet seen on the real projector. One gap is left, as too rare to matter: by the plug's watts, if it goes off again within
   about 17 s of a start, before its draw has reached 50 W, "on" still gets "ok" until the 120 s are up.
   Whether it takes an "off" that early isn't known (the simulator's doesn't).
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
