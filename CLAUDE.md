@@ -28,6 +28,18 @@ changing anything.
     many times an hour.
   - The Pi has no clock battery. After a boot its log carries the time it shut down until the
     network corrects the clock, so the first lines of a boot can be days out.
+- **The Pi is on Wi-Fi only, and the plug needs that:** the plug signs in to the broker at the Pi's Wi-Fi
+  address.
+  - It drops off every few days as it moves between access points, and is back within seconds. But on 15
+    December at 09:21 it failed at the password step. NetworkManager took that for a wrong password, and
+    never tried again: no lines from it at all for 47 hours, until Nick power-cycled the Pi.
+  - The Pi looked dead from the Mac (no ping, no `x100-pi.local`), but the listener and the bridge ran on.
+    So if it doesn't answer, ask what Jarvis says before taking it for dead. "I can't restart it from
+    here" means the bridge has lost touch with the plug.
+  - Since then, `x100-wifi-watch` (`deploy/x100-wifi-watch.sh`, as root) looks once a minute, and
+    rejoins it if NetworkManager has given up. `deploy/x100-wifi-watch.sh --check` only looks, and needs
+    no sudo. Not yet installed on the Pi.
+  - SSH to the Pi by name: the Mac knows its host key only as `x100-pi.local`.
 - **The projector's mains goes through a Shelly Plus Plug UK** (Gen2, stable firmware 2.0.3), since
   31 October. The bridge has read it (`X100_PLUG_MQTT`, below) since 17 November, and switches it
   for the backstop (below) since 6 December.
@@ -85,7 +97,8 @@ changing anything.
   - `wake.py`, `commands.py`: the engines.
   - `audio.py`, `chimes.py`, `client.py`.
   - `models.py`: model downloads and checksums.
-- `deploy/`: `install.sh`, systemd units and `*.env.example`. Also the plug's setup, run by hand:
+- `deploy/`: `install.sh`, systemd units and `*.env.example`. `x100-wifi-watch.sh`, which the service of
+  that name runs. Also the plug's setup, run by hand:
   `x100-mqtt-setup.sh` (the broker, and the bridge's login) and `x100-backstop.sh check|on|off`.
 - `tools/make_release.py`: builds the release zip.
 
@@ -156,8 +169,18 @@ the wall.
     - 6 of the 16 began with the bridge's own "off", which had hung it 4 times in 6. They lasted up
       to 4 days.
     - By chance, that's about 1 in 100 overall, and 3 in 100 for the bridge's "off".
-    - So the serial "off" isn't the cause, and the projector almost certainly doesn't do it by
-      itself. The questions were.
+    - So the serial "off" isn't the cause, and the questions were at least most of it.
+    - **But it has hung twice since, with fresh readings from the plug,** in about 35 standby periods
+      from 17 November to 17 December. So the questions aren't the whole story:
+      - 8 December, 13:15: 24.7 h into a standby. The bridge had started during it, and read it in full
+        once then. After that it asked nothing.
+      - 17 December, 08:39: an "on" 72 s after the bridge's own "off", with nothing asked in between. The
+        next "on", 4 min 54 s after the "off", was ignored too, so it wasn't still shutting down. No
+        "on" of the bridge's had gone out that soon after an "off" since 17 November (the soonest was
+        19 minutes), though its remote started it 7 s and 38 s after one. So perhaps the early "on" hung
+        it, or perhaps it was hung already. For the 47 hours before, and that morning while it was on,
+        the bridge had been asking it questions, without the plug's readings.
+      - The backstop restarted it both times, and it started.
     - Not settled: whether it's only the questions in the first minute after the "off", or any
       question in standby. Two full readings in standby, hours after an "off", were fine on 17
       November.
@@ -307,6 +330,14 @@ the wall.
   - **For 120 s after a start (`X100_START_HOLD_SECONDS`):** sends no power command. An "off"
     waits, and a repeated "on" isn't sent. With a plug, the 120 s run from when its draw shows the
     start beginning: after an "on" it didn't take, from its remote's start, not the "on".
+    - Each new start begins the 120 s again, even within the last one's. Without the plug's watts, a dip
+      in its answers as it starts looks the same, so an "off" can wait up to a minute or so longer.
+    - A waiting "off" is dropped once the projector has gone off some other way: at once by the plug's
+      watts, or after 15 s of standby readings (`standby_confirm_seconds`), as those dips are shorter.
+    - Why: on 17 December, without the plug's readings, an "off" was waiting when the projector went off
+      and, 62 s later, on again, neither by the bridge. The "off" stayed, and its hold still ran from
+      the first time the bridge saw it on. It happened to expire, but could have gone out too soon
+      after the real start. `test_power_quirks.py` shows that hang in the simulator, then prevented.
   - **Never resends "on" by itself,** except once after the backstop's restart at the wall (below). 2 s
     after "on" it checks whether volume still answers. If it does, the projector is still in standby,
     and the bridge reports that it hasn't started.
@@ -465,10 +496,10 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-07)
+## Open items (as of 2026-12-17)
 
-- **The standby hangs stopped once the bridge asked nothing in standby.** The hang test ran from
-  18 October to 5 December, and is closed.
+- **The standby hangs are far rarer now the bridge asks nothing in standby, but they haven't stopped:**
+  2 since 5 December (its quirks, above). The hang test ran from 18 October to 5 December, and is closed.
   - From 17:06 on 2 November to 17 November it hung in 5 of 18 standby periods (7, 8, 9, 16 and
     17 November), with build bbc37ab4, hourly checks (`X100_POWER_CHECK_SECONDS=3600`), and the
     CEC traffic cut (the Fire TV stick removed, the Roku's "1-touch play" off). From 18 to 27
@@ -535,9 +566,9 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     straight to it. His "on" came 1.5 to 5 minutes later, and worked. On 2 November a restart of the
     plug for a settings change went unseen the same way.
   - Power-cycling a hang (the backstop): agreed with Nick on 22 November 2026, built, and turned on
-    at 21:07 on 6 December (`X100_PLUG_BACKSTOP=true`). With the hangs gone it should seldom act, but
-    it would catch one if they come back. Nick set it up himself, with two scripts in his home folder
-    on the Pi (`x100-mqtt-setup.sh`, and `x100-backstop.sh check|on|off`), now in `deploy/` too:
+    at 21:07 on 6 December (`X100_PLUG_BACKSTOP=true`). With few hangs now, it seldom acts.
+    Nick set it up himself, with two scripts in his home folder on the Pi (`x100-mqtt-setup.sh`, and
+    `x100-backstop.sh check|on|off`), now in `deploy/` too:
     - The plug's MQTT control is on. RPC over MQTT stays off.
     - The broker has a login for the bridge, `x100-bridge`, on port 1884, that may publish to
       `x100-plug/command/switch:0` and nothing else. Its password was made up on the Pi and written
@@ -548,7 +579,11 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     - A restart when asked worked on 7 December, at 11:22, in standby: the reply at once, the plug
       off for 30 s, the 60 s wait, one reading. It found the standby that answers like on, so it
       sent no "on" and there was no picture: the reason for the change above.
-    - Not yet tried for real: a restart by itself, after a hang.
+    - A restart by itself, after a hang, has worked both times: at 13:15 on 8 December and 08:43 on 17
+      December. It had started again 1 min 46 s after the "on" that hung.
+    - On 17 December it first refused, twice: the projector had gone off less than 2 minutes before
+      ("restart_wait"). Nick had to ask a third time. An idea put to him that day, not yet agreed: say it
+      will restart it, and do it once the 2 minutes are up.
 - **Telling on from standby by the plug's watts (`X100_PLUG_STATE`), on since 17 November.** It
   showed that the questions after an "off" hung it (above).
   - The 25 W and 50 W bands hold against the starts and "off"s recorded from 8 to 16 November (its
@@ -579,10 +614,12 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
 - **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). In build
-  a9e3a9ea, installed at 12:31 that day. Not yet seen on the real projector: the next restart, or
-  voice "on", that finds that standby should end with a picture. The log should say `sending 'on'
-  from the standby that answers as if it were on`, and for a restart, `backstop: done: the projector
-  has started, from the standby that answers as if it were on`.
+  a9e3a9ea, installed at 12:31 that day. Seen on the real projector on 8 December: the backstop's "on"
+  went out from there at 13:17:29, and it started (`backstop: done: the projector has started, from the
+  standby that answers as if it were on`).
+- **`x100-wifi-watch` and the waiting "off",** built on 17 December, aren't installed yet. After the
+  install, `journalctl -u x100-wifi-watch` should show one line, `watching the Wi-Fi: …`. How it does
+  against a real failure isn't known yet, as that can't be staged without cutting the Pi off.
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.

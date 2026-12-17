@@ -251,3 +251,11 @@ Built on 22 November 2026, as above, with these differences and details:
   fresh readings show standby power: on draws about 150 W, that standby about 14 W. It still checks
   2 s later that it started. Without fresh readings, nothing tells that standby from on, and it
   still asks for the remote. This goes for any "on", not only the backstop's.
+- **First restarts by itself, 8 and 17 December 2026.** Both times the projector ignored an "on", and the
+  bridge cut its power 10 s after it, and had it started again 1 min 45 s after the "on". On 8 December
+  that was from the standby that answers as if it were on.
+- **Not allowed within 2 minutes of an "off", 17 December 2026.** An "on" 72 s after an "off" was
+  ignored, and the backstop refused to act, as designed, since the draw had only just fallen. "Reboot
+  the projector" 1 min 50 s after the "off" was refused too. The next "on", after 5 minutes, started the
+  restart. The bridge could instead say that it will restart it, and do it once the 2 minutes are up.
+  Not agreed yet.

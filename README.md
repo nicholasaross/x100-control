@@ -105,7 +105,9 @@ That installs everything in `/opt/x100-control` and needs no editing afterwards:
   survives reboots) and the bridge's API kept to the Pi itself;
 * `listener.env`, pointed at that bridge, with a freshly generated token that the two share;
 * two systemd services, `x100-bridge` and `x100-listener`, running as an unprivileged `x100` user,
-  and a third, `x100-plug-recorder`, which records a smart plug's readings if you have one.
+  and a third, `x100-plug-recorder`, which records a smart plug's readings if you have one;
+* a small service, `x100-wifi-watch`, that rejoins the Wi-Fi if the Pi gives up on it. Voice control
+  works without the Wi-Fi, but the bridge needs it to read and switch a smart plug.
 
 To upgrade, copy the new zip over in the same way, then run
 `rm -rf x100-control && unzip x100-control.zip && cd x100-control && sudo deploy/install.sh`.
@@ -288,10 +290,11 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
   its own remote, until it has been switched off at the wall again. Left alone, it started fine. It
   also hung after an "off" 66 s after "on", just after the picture appeared. And from 14 to 27
   October it sometimes hung in standby, after an "off" from the bridge or from its remote, soon after
-  a start or hours later: 9 times in 28 standby periods from 18 October to 17 November. The cause was
-  the bridge's own questions in standby, soon after an "off". From 17 November, going by a smart
-  plug's watts instead (`X100_PLUG_STATE`, below), the bridge asked it nothing in standby, and it hung
-  in none of 16 standby periods to 5 December. Once, its remote got it out of a hang in standby: the
+  a start or hours later: 9 times in 28 standby periods from 18 October to 17 November. The bridge's own
+  questions in standby, soon after an "off", seem to bring most of them on. From 17 November, going by
+  a smart plug's watts instead (`X100_PLUG_STATE`, below), the bridge asked it nothing in standby, and
+  to 17 December it hung twice in about 35 standby periods. So the questions aren't the only cause.
+  Both times, the backstop (below) got it going again. Once, its remote got it out of a hang in standby: the
   first press didn't start it, but it seemed to reboot for over a minute, and the second started it.
   So the bridge:
   * asks only the power question once the projector stops answering, every 30 s, and when it answers
@@ -332,8 +335,8 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
   * with that plug and `X100_PLUG_STATE=true`, tells on from standby by what the projector draws:
     standby at 25 W or less, on at 50 W or more, and starting or stopping in between. Then it asks the
     projector nothing except what a command needs: no checks in standby, no questions as it goes off,
-    and none before "on". It still checks once after "on" that the projector started. This is what
-    stopped the standby hangs, so use it with an X100-4K. It reads the projector once when the bridge
+    and none before "on". It still checks once after "on" that the projector started. With this it
+    hangs far less often in standby, so use it with an X100-4K. It reads the projector once when the bridge
     starts and after a power cut, and if that reading says on while the watts say standby, it's the
     standby that answers like on. With no reading from the plug for 3 minutes, it asks the projector
     as usual;
@@ -352,7 +355,8 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
     same quiet;
   * sends no power command for 2 minutes after the projector starts (by voice, remote or its button):
     an "off" waits, and a repeated "on" isn't sent. With a plug, the 2 minutes run from the start its
-    draw shows, so after an "on" it didn't take, from its remote's start;
+    draw shows, so after an "on" it didn't take, from its remote's start. If the projector goes off some
+    other way meanwhile, the waiting "off" is dropped, and another start begins the 2 minutes again;
   * never sends "on" by itself, and says "ok" to an "on" only once the projector has visibly started
     (from standby it stops answering about its volume at once), about 3 s after the command.
 
@@ -424,6 +428,9 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | `--test-mic` shows overruns, or frames near 80 ms | The Pi is falling behind: `--check` for under-voltage (use the 2.5 A supply), compare `WAKE_THREADS` and `KWS_THREADS` (see [Speed on the Pi 3](#speed-on-the-pi-3)), or a Pi 4. |
 | The listener's log says "Waiting for the mic" | It can't find the mic: plug it in (it carries on by itself within 5 s), or check `MIC_DEVICE` against `--list-devices`. |
 | `--test-mic` says the device is busy | The service has the mic: `sudo systemctl stop x100-listener` first. |
+| "I can't restart it from here" when you ask for a restart, and the log says "there are no recent readings from the plug" | The bridge has lost touch with the plug, perhaps because the Pi or the plug is off the Wi-Fi. Switch the projector off at the wall, or with the plug's button, if it needs it now. Then see the next line. |
+| `x100-pi.local` doesn't answer, but "Hey Jarvis" still does | The Pi is off the network. `x100-wifi-watch` rejoins the Wi-Fi within a minute or two once it can. If it's still off after 5 minutes, unplug the Pi for 10 s. Afterwards, `journalctl -u x100-wifi-watch` says when the Wi-Fi was off and why it couldn't rejoin. |
+| You want the Pi's Wi-Fi off | `sudo nmcli radio wifi off`, which `x100-wifi-watch` leaves alone. A smart plug's broker address is the Pi's Wi-Fi address, so change that in the plug first if the Pi moves to a cable. |
 | Anything else | `LOG_LEVEL=DEBUG` in either settings file. The bridge then logs every byte to and from the projector, and `x100ctl -v raw "…"` sends any frame by hand. |
 
 ## Rehearse without the projector
@@ -473,7 +480,7 @@ Nothing leaves the house, and that's enforced rather than just intended:
   `mobile.events.data.microsoft.com` within 15 seconds. The listener sets `ORT_DISABLE_TELEMETRY=1`
   before onnxruntime loads, and with that set the same test made no network calls at all. The other
   engine (sherpa-onnx) bundles an onnxruntime with no telemetry in it.
-* **Firewalled.** Both services may only reach the Pi itself and private LAN addresses
+* **Firewalled.** The bridge and the listener may only reach the Pi itself and private LAN addresses
   (`IPAddressAllow` in their unit files). The models are downloaded once by the installer, outside the
   services. If the kernel couldn't enforce this, systemd says so when a service starts:
   `journalctl -b -u x100-listener -u x100-bridge | grep -i firewall` should print nothing.
@@ -484,8 +491,10 @@ Nothing leaves the house, and that's enforced rather than just intended:
 * The bridge's API listens on the Pi only (`127.0.0.1`), and every call except `/healthz` needs the
   token anyway. Opening it to your network (`LOCAL_API_BIND=0.0.0.0:8661`) is for a phone shortcut or
   a listener elsewhere; it's plain HTTP, so keep it to the home network, not a guest one.
-* Both services run as the unprivileged `x100` user, with the filesystem read-only apart from their
-  own folders (`config/`, `clips/`).
+* The bridge, the listener and the plug recorder run as the unprivileged `x100` user, with the
+  filesystem read-only apart from their own folders (`config/`, `clips/`).
+* `x100-wifi-watch` runs as root, as only root may rejoin the Wi-Fi with nobody logged in. It's one
+  short script, has no network access of its own, and reads no passwords.
 
 ---
 
@@ -532,8 +541,9 @@ x100_bridge/      the bridge: command handling and state (core.py), local HTTP A
                   says the projector did, for the log (plugwatch.py)
 x100_listener/    the listener: audio in, wake word, command spotter, state machine, chimes and spoken
                   replies, CLI
-deploy/           install.sh, systemd units (the bridge, the listener, the plug recorder), settings examples,
-                  and the smart plug's setup: x100-mqtt-setup.sh (the broker) and x100-backstop.sh
+deploy/           install.sh, systemd units (the bridge, the listener, the plug recorder, the Wi-Fi check),
+                  settings examples, the Wi-Fi check itself (x100-wifi-watch.sh), and the smart plug's
+                  setup: x100-mqtt-setup.sh (the broker) and x100-backstop.sh
 tools/            check-pi-wheels.sh: checks every listener package has a 64-bit ARM build;
                   make_release.py: builds the zip and stamps its build ID
 alexa/            the optional Alexa route: Lambda, CloudFormation, deploy and teardown scripts
