@@ -1,0 +1,25 @@
+# systemd unit that rejoins the Wi-Fi when NetworkManager has given up on it. Without the Wi-Fi, the bridge
+# can't read or switch the projector's smart plug. deploy/x100-wifi-watch.sh says how, and why.
+# deploy/install.sh installs it where NetworkManager runs the network, as on Raspberry Pi OS.
+#   journalctl -u x100-wifi-watch         # each time the Wi-Fi was off, and for how long
+[Unit]
+Description=Rejoins the Wi-Fi when NetworkManager has given up on it
+After=NetworkManager.service
+
+[Service]
+Type=simple
+# As root, as only root may join a network without someone logged in. It talks to NetworkManager and nothing
+# else: no network of its own, no powers beyond that, and the files read-only.
+ExecStart=/bin/bash /opt/x100-control/deploy/x100-wifi-watch.sh
+Restart=always
+RestartSec=30
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

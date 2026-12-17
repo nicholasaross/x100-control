@@ -371,6 +371,72 @@ def test_an_off_is_held_after_the_remote_starts_it_too(x100):
         core.stop()
 
 
+def press_remote(srv):
+    """The remote's power button: the other way from whatever it's doing."""
+    with srv.state.lock:
+        srv.state.tick()
+        if srv.state.power == PowerState.ON:
+            srv.state.turn_off()
+        else:
+            srv.state.turn_on()
+
+
+def test_an_off_still_waiting_is_dropped_once_it_has_gone_off(x100, caplog):
+    """17 December 2026: an "off" waited out the hold after a start, and meanwhile the projector went off and, a
+    minute later, on again, neither by the bridge. The "off" was still waiting, and its hold still ran from the
+    first start: it could have gone out just after the second, which can hang it (MockState.hang_if_off_within).
+    It had what it asked for when the projector went off."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core = bridge(x100, start_hold_seconds=3.0, poll_interval=0.2, power_check_seconds=0.2)
+    try:
+        press_remote(x100)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON)
+        assert core.submit_and_wait(OFF)["deferred"]
+        press_remote(x100)
+        assert wait_for(lambda: core.state.power == PowerState.OFF, limit=2)
+        time.sleep(0.4)  # longer than a start's dips (standby_confirm_seconds): it really is off
+        x100.state.hang_if_off_within = 2.9
+        press_remote(x100)
+        time.sleep(4.0)  # past the first start's hold, and the second's
+        assert not writes(x100, "W 11 01") and not x100.state.hung
+        assert mock_power(x100) == PowerState.ON and not core.pending
+        assert any(m.startswith("dropping the waiting 'off'") for m in said(caplog))
+    finally:
+        core.stop()
+
+
+def test_off_and_on_again_too_quickly_to_be_sure_the_hold_starts_again(x100):
+    """The same, but off for so short a time that the bridge can't tell it from a start's dips: the "off" still
+    goes, as it was asked for, but only once the hold has passed since the second start."""
+    core = bridge(x100, start_hold_seconds=3.0, poll_interval=0.2, power_check_seconds=0.2,
+                  standby_confirm_seconds=1.5)
+    try:
+        press_remote(x100)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON)
+        assert core.submit_and_wait(OFF)["deferred"]
+        time.sleep(0.3)
+        press_remote(x100)
+        assert wait_for(lambda: mock_power(x100) == PowerState.OFF)
+        x100.state.hang_if_off_within = 2.9
+        press_remote(x100)
+        started = time.monotonic()
+        assert wait_for(lambda: writes(x100, "W 11 01"), limit=8)
+        assert time.monotonic() - started >= 2.9 and not x100.state.hung
+    finally:
+        core.stop()
+
+
+def test_a_restart_between_two_polls_is_held_too():
+    """On for hours, then off and on again with its remote between two polls: all the bridge sees is on, then
+    only the power query answering. That's a start, so an "off" is held from then."""
+    core, _ = rules(start_hold_seconds=120)
+    core.state.set_power(PowerState.ON)
+    core._started_at = time.monotonic() - 7200  # its last start
+    assert not core._start_held()
+    core._settle_power(PowerState.WARMING)
+    assert core._start_held()
+
+
 def test_an_on_straight_after_an_off_waits_until_the_projector_can_take_it(x100):
     x100.state.power = PowerState.ON
     core = bridge(x100, expect=PowerState.ON, poll_interval=0.2)
@@ -1472,6 +1538,29 @@ def test_going_by_watts_a_start_by_its_remote_is_seen_and_holds_an_off(x100, cap
         assert wait_for(lambda: x100.state.log[heard:] == ["W 11 01 00"], limit=4)
         assert any(m.startswith("the projector is drawing more than in standby, and the bridge didn't start it")
                    for m in said(caplog))
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_going_by_watts_an_off_still_waiting_is_dropped_once_it_has_gone_off(x100, caplog):
+    """As without the plug (17 December 2026), but its draw shows standby at once, with nothing asked."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug = watts_bridge(x100, start_hold_seconds=3.0)
+    try:
+        heard = len(x100.state.log)
+        press_remote(x100)
+        assert wait_for(lambda: core.state.power == PowerState.ON, limit=3)
+        assert core.submit_and_wait(OFF)["deferred"]
+        press_remote(x100)
+        assert wait_for(lambda: core.state.power == PowerState.OFF, limit=2)
+        assert wait_for(lambda: not core.pending, limit=1)
+        assert any(m.startswith("dropping the waiting 'off'") for m in said(caplog))
+        assert wait_for(lambda: mock_power(x100) == PowerState.OFF)
+        x100.state.hang_if_off_within = 2.9
+        press_remote(x100)
+        time.sleep(3.6)  # past the hold after either start
+        assert x100.state.log[heard:] == [] and mock_power(x100) == PowerState.ON
     finally:
         plug.stop()
         core.stop()

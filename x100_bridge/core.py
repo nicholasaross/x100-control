@@ -114,7 +114,8 @@ class Config:
     # every outage_probe_seconds, and when it answers again sends nothing at all for
     # power_up_quiet_seconds. The same after this computer starts up, in case the mains went off.
     # It also hung after an "off" 66 s after "on", so for start_hold_seconds after it starts, by any
-    # means, no power command goes to it: an "off" waits, and a repeated "on" isn't sent.
+    # means, no power command goes to it: an "off" waits, and a repeated "on" isn't sent. If it goes off
+    # meanwhile, some other way, a waiting "off" is dropped: it has what it asked for.
     # A power cut short enough to fall between two polls goes unseen, and booting looks just like
     # starting up, so the next poll's questions would hang it. So in standby the bridge asks only the
     # power query, every power_check_seconds, and asks the rest only when a command comes. Once it's on,
@@ -161,8 +162,9 @@ class Config:
     # starting up or going off, whichever way it was heading. In between for longer than plug_follow_seconds,
     # it's on (a dim picture, say), unless the bridge switched it off. The plug sends a reading about once a
     # minute and on any change: with none for plug_stale_seconds, the bridge asks the projector as usual until
-    # they're back. The idea: in every standby period so far, hung or not, the bridge asked it everything just
-    # after it went off (the poll that saw the standby, and the check after it). Whether that matters isn't known.
+    # they're back. Until 17 November 2026, in every standby period, hung or not, the bridge asked it everything
+    # just after it went off (the poll that saw the standby, and the check after it), and 9 of 28 hung. Going by
+    # the watts, 2 of about 35 did to 17 December. So the questions matter, but they aren't the only cause.
     plug_state: bool = False
     plug_standby_watts: float = 25.0
     plug_follow_seconds: float = 90.0
@@ -725,11 +727,16 @@ class BridgeCore:
         if power == PowerState.OFF:
             if not self._start_held():
                 self._started_at = None
-        elif self._started_at is None and (
-                (power == PowerState.WARMING and prev != PowerState.WARMING)  # from on too: see _doubt_on
+        elif ((power == PowerState.WARMING and prev != PowerState.WARMING)  # from on too: see _doubt_on
                 or (power == PowerState.ON and prev in (PowerState.OFF, PowerState.COOLING))):
-            self._started_at = now  # out of standby without us: its remote, or its own button
-            if power == PowerState.WARMING and self._power_query_lies:
+            # Out of standby without us: its remote, or its own button. The hold runs from here, even if one was
+            # running already: it may have gone off and on again since. A dip in its answers as it starts looks the
+            # same, so that makes the hold longer, never shorter.
+            held = self._start_held()
+            self._started_at = now
+            if held:
+                pass  # the change of state has its own line
+            elif power == PowerState.WARMING and self._power_query_lies:
                 # As it looks while it boots after a power cut, too: then the log can tell which it was.
                 log.info("only the projector's power query answers, and the bridge didn't start it: its remote or "
                          "its own button did, or it's booting after a power blip")
@@ -1122,6 +1129,8 @@ class BridgeCore:
                 power = self._current_power()
             except Unreachable:
                 return
+            if power == PowerState.OFF and self._drop_waiting_off():
+                continue
             if power != head.wait_for:
                 return
             is_power = head.op.get("op") == "power"
@@ -1135,6 +1144,20 @@ class BridgeCore:
                 log.warning("deferred %s failed: %s", head.op, exc)
             self._fast_poll()
             self._publish_state()
+
+    def _drop_waiting_off(self) -> bool:
+        """An "off" waiting out the hold after a start has what it asked for once the projector goes off some other
+        way (its remote, say). Left waiting, it would switch the projector off again after its next start, and on
+        17 December 2026 it could have done so too soon after it. As it starts, the projector's answers look like
+        standby for a few seconds at a time, so without the plug's watts it has to stay that way a while first."""
+        if not self._by_watts and time.monotonic() - self.state.power_since < self.cfg.standby_confirm_seconds:
+            return False
+        waiting = [p for p in self.pending if p.op.get("op") == "power" and str(p.op.get("value")).upper() == "OFF"]
+        if not waiting:
+            return False
+        self.pending = deque(p for p in self.pending if p not in waiting)
+        log.info("dropping the waiting 'off': the projector is in standby already")
+        return True
 
     # ------------------------------------------------------------------ polling
     def _fast_poll(self) -> None:
@@ -1913,7 +1936,7 @@ class BridgeCore:
         if power in (PowerState.OFF, PowerState.COOLING):
             if not self._start_held() or self._doubt_on:  # with doubt, what looked like a start was that standby
                 self._started_at = None
-        elif self._started_at is None and power != prev and (
+        elif (self._started_at is None or prev == PowerState.OFF) and power != prev and (
                 power == PowerState.WARMING or prev in (PowerState.OFF, PowerState.COOLING)):
             self._started_at = now  # out of standby without us: its remote, or its own button
             if prev == PowerState.COOLING:  # it never got as low as standby: held all the same, in case
