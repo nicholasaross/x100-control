@@ -33,7 +33,7 @@ Say "Hey Jarvis", then the command, in one breath or with a pause of up to 3.5 s
 |---|---|
 | "Hey Jarvis, projector on" / "…turn on the projector" / "…switch on the projector" | Power on, including from standby |
 | "Hey Jarvis, projector off" / "…turn off the projector" / "…turn the projector off" | Power off |
-| "Hey Jarvis, restart the projector" / "…reboot the projector" | Only with the backstop (below): switches its plug off for 30 s, then on, and once it has booted, switches the projector on. Not while it's on |
+| "Hey Jarvis, restart the projector" / "…reboot the projector" | Only with the backstop (below): switches its plug off for 30 s, then on, and once it has booted, switches the projector on. Not while it's on. Within 2 minutes of a start or an "off", it says so, waits, and then does it |
 
 What you hear back:
 
@@ -347,8 +347,9 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
     the plug off for 30 s and back on, leaves the projector alone for the usual quiet, reads it once,
     and switches it on. "Restart the projector" does the same when asked. It never cuts the power
     while the projector draws more than standby, while its draw is changing, or within 2 minutes of
-    a start or an "off". It needs fresh readings from the plug, and a way to switch it: the plug's
-    "MQTT control" on, and a broker login of the bridge's own
+    a start or an "off". Then it says "I'll restart it shortly", and does it once the 2 minutes are up,
+    unless the projector has started meanwhile, or you say "off". It needs fresh readings from the plug,
+    and a way to switch it: the plug's "MQTT control" on, and a broker login of the bridge's own
     (`X100_PLUG_CONTROL_USER`, `X100_PLUG_CONTROL_PASSWORD`). By itself, it restarts it once per
     hang: if the "on" after the restart hangs too, it stops, and says so at the next command.
     Asking still works. If the bridge itself restarts in the middle of one, it finishes it, with the
@@ -417,6 +418,7 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | Two rising notes but nothing happened | It probably heard the other command (on/off) and there was nothing to do. Say it again. |
 | Two falling notes or a spoken reply after "on", and the log says the projector "hasn't started" | It acknowledged "on" but stayed in standby: it has probably hung. Try its remote: press once, wait about 70 s, and press again. If that can't start it either, switch it off at the wall for 2 minutes, back on, and leave it 3 minutes before using the remote (the bridge stays quiet meanwhile). |
 | "It's hung, so I'm restarting it at the wall" (the backstop) | Leave it: the plug goes off for 30 s, then on, and the projector comes on two or three minutes after you spoke. Commands meanwhile get "It's restarting". `backstop:` lines in the bridge's log say each step. If it says "I restarted it, but it still wouldn't start", switch it off at the wall for 2 minutes. |
+| "…I'll restart it shortly. Give it a few minutes." | It went off or started less than 2 minutes ago, too soon to cut its power. Leave it: the bridge restarts it once the 2 minutes are up, and it comes on about 2 minutes after that. To call it off, say "projector off", or start it with its remote. |
 | The bridge's log says "backstop: gave up: the plug didn't switch off" | The plug took no notice of the bridge: check its "MQTT control" is on, and that the bridge's broker login may publish to `<prefix>/command/switch:0`. The bridge won't try again by itself until the projector has started. |
 | Two falling notes or a spoken reply, and the log says the projector "may still be booting" | It stopped answering for a while (a power cut, say), and questions while it boots can hang it, so the bridge leaves it alone after it answers again: 5 minutes, or `X100_POWER_UP_QUIET_SECONDS` (the log says until when). The reply says "Give it a few minutes", or "Give it a minute" in the last 90 s. Its remote works once it has started up. |
 | Two falling notes or a spoken reply, and the log says the projector's plug "has switched its power off" | The plug's output is off, so the projector has no power. Switch it back on with the plug's button. Then the bridge leaves the projector alone for 5 minutes while it boots. |

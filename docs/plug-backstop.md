@@ -82,7 +82,8 @@ It never breaks these:
 2. **Never while the projector draws more than standby** (over 25 W), or has in the last 30 s. If
    the draw changes at any point before the cut (a start, a press of the remote), it doesn't cut.
 3. **Never within 120 s of a start or an "off" that the draw showed.** A hung "on" isn't a start:
-   the draw shows no reaction.
+   the draw shows no reaction. (Since 17 December 2026 a restart that comes too soon waits for the
+   120 s to pass, rather than being refused: see [As built](#as-built).)
 4. **Automatically, at most once per hang.** If the "on" after a power-cycle hangs too, it stops,
    and doesn't cycle by itself again until the projector has next started. Asking still works.
 5. **No daily limit** (Nick's choice): "once per hang" stops it repeating.
@@ -101,7 +102,9 @@ It never breaks these:
 | A hang, and it's restarting | "It's hung, so I'm restarting it at the wall. It'll come on in two or three minutes." |
 | "Restart the projector", in standby | "Righto. Restarting it at the wall. It'll come on in two or three minutes." |
 | "Restart the projector", while it's on | "It's on, so I won't cut its power. Switch it off first." |
-| "Restart the projector", just after a start or an "off" | "It's only just been switched. Try again in a couple of minutes." |
+| A hang, less than 2 minutes after a start or an "off" | "It's hung, but it's only just been switched. I'll restart it shortly. Give it a few minutes." |
+| "Restart the projector", less than 2 minutes after a start or an "off" | "Righto. It's only just been switched, so I'll restart it shortly. Give it a few minutes." |
+| "Restart the projector", just as its draw is changing (it's probably starting) | "It's only just been switched. Try again in a couple of minutes." |
 | "Restart the projector", when it can't (no plug control, say) | "I can't restart it from here. Switch it off at the wall." |
 | A command while it restarts | "It's restarting. Give it a couple of minutes." |
 | At the next command, after a restart that didn't help | "I restarted it, but it still wouldn't start. It needs switching off at the wall." |
@@ -220,8 +223,9 @@ Built on 22 November 2026, as above, with these differences and details:
 - **A command while it restarts** gets "It's restarting". "Off" before the cut calls the restart off.
   "Off" after the cut lets the power come back as usual, but no "on" follows. "On" after that puts it
   back.
-- **"Restart the projector" just after a start or an "off"** gets its own reply: "It's only just been
-  switched. Try again in a couple of minutes." So does a draw that is changing (a remote press, say).
+- **"Restart the projector" just after a start or an "off"** got its own reply: "It's only just been
+  switched. Try again in a couple of minutes." So did a draw that is changing (a remote press, say).
+  Now only a changing draw gets it (see the last point here).
 - **A plug that doesn't switch** when told (within 10 s) counts like a restart that didn't help: no
   more by itself until the projector has started, and the next command hears "I can't restart it
   from here".
@@ -257,5 +261,18 @@ Built on 22 November 2026, as above, with these differences and details:
 - **Not allowed within 2 minutes of an "off", 17 December 2026.** An "on" 72 s after an "off" was
   ignored, and the backstop refused to act, as designed, since the draw had only just fallen. "Reboot
   the projector" 1 min 50 s after the "off" was refused too. The next "on", after 5 minutes, started the
-  restart. The bridge could instead say that it will restart it, and do it once the 2 minutes are up.
-  Not agreed yet.
+  restart.
+- **So now it waits, and then restarts it.** Agreed with Nick and built the same day. The bridge says it
+  will restart it shortly, and cuts the power once the 2 minutes are up. The other rules still hold.
+  - A hang must still be shown both ways first (volume answers, no change in its draw by 10 s).
+  - The wait is called off if the projector starts (its remote, say), if you say "off", or if its power
+    is cut some other way (the plug's button, say).
+  - A dip in its draw as the wait ends may be a start, so it holds off until that's clear. If nothing
+    started, it goes ahead.
+  - "On" or "restart the projector" meanwhile gets the same reply, and no "on" is sent: one follows the
+    restart anyway.
+  - It never cuts the power more than 3 minutes after the reply. If the plug's readings are missing until
+    then, it gives up, and the next command hears "I can't restart it from here".
+  - If its draw is changing when you ask, something has just reached it, and it's probably starting. It
+    makes no promise then: "Try again in a couple of minutes", as before.
+  - A bridge that is itself restarted during the wait forgets it. Nothing has been cut by then.

@@ -45,9 +45,12 @@ LINES: Dict[str, str] = {
     # From the backstop, which restarts a hung projector at the wall, through its plug (x100_bridge/core.py).
     "restarting": "It's hung, so I'm restarting it at the wall. It'll come on in two or three minutes.",
     "restart": "Righto. Restarting it at the wall. It'll come on in two or three minutes.",  # as asked
+    # The same, when it went off or started less than 2 minutes ago: the restart waits until they're up.
+    "restarting_soon": "It's hung, but it's only just been switched. I'll restart it shortly. Give it a few minutes.",
+    "restart_soon": "Righto. It's only just been switched, so I'll restart it shortly. Give it a few minutes.",
     "restart_busy": "It's restarting. Give it a couple of minutes.",
     "restart_on": "It's on, so I won't cut its power. Switch it off first.",
-    "restart_wait": "It's only just been switched. Try again in a couple of minutes.",
+    "restart_wait": "It's only just been switched. Try again in a couple of minutes.",  # probably starting
     "restart_unable": "I can't restart it from here. Switch it off at the wall.",
     "restart_failed": "I restarted it, but it still wouldn't start. It needs switching off at the wall.",
     "hung_again": "It's hung again. Switch it off at the wall this time.",

@@ -358,6 +358,12 @@ the wall.
       its draw is changing, or within 120 s of a start or "off" its draw showed. Never without fresh
       readings, or without a way to switch the plug (`X100_PLUG_CONTROL_USER` and `_PASSWORD`, a
       broker login that may publish to that topic only).
+    - Too soon after a start or an "off" (or the 30 s), it says it will restart it shortly
+      ("restarting_soon" for a hang, "restart_soon" when asked: both ok, and deferred), waits, and then
+      does. Called off if the projector starts, "off" is asked, or its power is cut some other way.
+      Never more than 3 minutes after the reply (`backstop_wait_seconds`). If its draw is changing when
+      asked, it's probably starting, so there's no promise ("restart_wait"). Agreed and built on 17
+      December, not yet installed.
     - By itself, once per hang. If the "on" after it hangs too, or the plug doesn't switch when told,
       it pauses until the projector has next started. Asking still works. The next command gets the
       news ("restart_failed", "restart_unable"), and later hangs "hung_again".
@@ -582,8 +588,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     - A restart by itself, after a hang, has worked both times: at 13:15 on 8 December and 08:43 on 17
       December. It had started again 1 min 46 s after the "on" that hung.
     - On 17 December it first refused, twice: the projector had gone off less than 2 minutes before
-      ("restart_wait"). Nick had to ask a third time. An idea put to him that day, not yet agreed: say it
-      will restart it, and do it once the 2 minutes are up.
+      ("restart_wait"). Nick had to ask a third time. So he agreed that day that it should say it will
+      restart it shortly, and do it once the 2 minutes are up (its quirks, above).
 - **Telling on from standby by the plug's watts (`X100_PLUG_STATE`), on since 17 November.** It
   showed that the questions after an "off" hung it (above).
   - The 25 W and 50 W bands hold against the starts and "off"s recorded from 8 to 16 November (its
@@ -617,9 +623,14 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   a9e3a9ea, installed at 12:31 that day. Seen on the real projector on 8 December: the backstop's "on"
   went out from there at 13:17:29, and it started (`backstop: done: the projector has started, from the
   standby that answers as if it were on`).
-- **`x100-wifi-watch` and the waiting "off",** built on 17 December, aren't installed yet. After the
-  install, `journalctl -u x100-wifi-watch` should show one line, `watching the Wi-Fi: …`. How it does
+- **`x100-wifi-watch`, the waiting "off" and the waiting restart,** built on 17 December, aren't
+  installed yet. After the install, `journalctl -u x100-wifi-watch` should show one line, `watching the Wi-Fi: …`. How it does
   against a real failure isn't known yet, as that can't be staged without cutting the Pi off.
+- **An "on" that's answered "ok" but not sent,** found in the simulator on 17 December, not fixed. If
+  its remote (or the projector itself) switches it off within 120 s of a start, "on" gets "ok" until the
+  120 s are up, though nothing goes out: `_apply` takes "within the hold" for "it's starting up". The
+  bridge should say it's waiting, and send it once the hold is over, or say why not. Ask Nick first, as
+  it's a power rule.
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.

@@ -29,10 +29,12 @@ The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
   backstop, which restarts a hung projector at the wall through a fake plug switch: the hazards (a
   reading as it boots after the restart, a cut while it's on, a second restart in the same hang, a
   bridge restarted mid-way that reads it at once), then each prevented. Also its other rules: no cut
-  just after an "off", without fresh readings, or when the draw reacted to the "on", and no "on" after
-  it from the standby that answers like on. And the hold after a start, timed from the remote's start
-  when the bridge's "on" didn't take, and from the latest start when it went off and on again. An "off"
-  waiting out that hold is dropped once the projector has gone off some other way.
+  without fresh readings, or when the draw reacted to the "on", and just after an "off" it waits before it
+  cuts. What calls that wait off (a start by its remote, "off", a power cut by something else, readings
+  that don't come back), and that "on" from the standby that answers like on needs the plug's watts. And
+  the hold after a start, timed from the remote's start when the bridge's "on" didn't take, and from the
+  latest start when it went off and on again. An "off" waiting out that hold is dropped once the projector
+  has gone off some other way.
 * `test_logging.py` – the log: the serial traffic in words, bytes sent unasked, what the plug's draw
   says the projector did (from the real readings of 9 to 17 November), the standby period lines and
   hangs, the daily totals, the reply the listener played, and the plug recorder.

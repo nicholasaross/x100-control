@@ -82,6 +82,8 @@ def test_the_bridge_says_in_a_word_why_it_refused():
     # The backstop: an answer that's ok can say what's happening too.
     (Result(True, deferred=True, reason="restarting"), ON, "restarting"),
     (Result(True, deferred=True, reason="restart"), [{"op": "restart"}], "restart"),
+    (Result(True, deferred=True, reason="restarting_soon"), ON, "restarting_soon"),
+    (Result(True, deferred=True, reason="restart_soon"), [{"op": "restart"}], "restart_soon"),
     (Result(True, reason="restart_failed"), OFF, "restart_failed"),
     (Result(True, deferred=True, reason="something_new"), OFF, "queued_off"),
     (Result(False, "NOT_IN_OPERATION", "restarting", reason="restart_busy"), ON, "restart_busy"),
@@ -125,7 +127,9 @@ def test_without_its_clip_a_reply_plays_the_chime_it_stands_in_for():
     assert chime_for("unclear") == "unclear" and chime_for("anything_else") == "fail"
     # A restart under way is accepted, and waits: the level notes. One that can't be done: the falling notes.
     assert chime_for("restarting") == chime_for("restart") == "queued"
+    assert chime_for("restarting_soon") == chime_for("restart_soon") == "queued"
     assert chime_for("restart_on") == chime_for("restart_failed") == chime_for("hung_again") == "fail"
+    assert chime_for("restart_wait") == "fail"  # this one doesn't promise a restart
 
 
 def test_the_setting(monkeypatch):
