@@ -343,10 +343,11 @@ the wall.
       up. Meanwhile the bridge asks nothing for it. It's dropped if the projector comes on some other way,
       "off" is asked, or a restart is. Before 17 December it got "ok", and nothing was sent; or after a
       start by its remote, "It's only just been started".
-    - Why a waiting "off" is dropped: on 17 December, without the plug's readings, one was waiting when the projector went off
-      and, 62 s later, on again, neither by the bridge. The "off" stayed, and its hold still ran from
-      the first time the bridge saw it on. It happened to expire, but could have gone out too soon
-      after the real start. `test_power_quirks.py` shows that hang in the simulator, then prevented.
+    - Why a waiting "off" is dropped: on 17 December, without the plug's readings, one was waiting when
+      the projector went off and, 62 s later, on again, neither by the bridge. The "off" stayed, and its
+      hold still ran from the first time the bridge saw it on. It happened to expire, but could have gone
+      out too soon after the real start. `test_power_quirks.py` shows that hang in the simulator, then
+      prevented.
   - **Never resends "on" by itself,** except once after the backstop's restart at the wall (below). 2 s
     after "on" it checks whether volume still answers. If it does, the projector is still in standby,
     and the bridge reports that it hasn't started.
