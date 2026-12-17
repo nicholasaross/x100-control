@@ -216,6 +216,13 @@ step "systemd services"
 units=()
 [ "$bridge" -eq 1 ] && units+=(x100-bridge x100-plug-recorder)
 [ "$listener" -eq 1 ] && units+=(x100-listener)
+# Rejoins the Wi-Fi when NetworkManager has given up on it (deploy/x100-wifi-watch.sh). Only where
+# NetworkManager runs the network, as on Raspberry Pi OS.
+wifi_watch=0
+if command -v nmcli >/dev/null 2>&1 && systemctl is-active --quiet NetworkManager; then
+  wifi_watch=1
+  units+=(x100-wifi-watch)
+fi
 for unit in "${units[@]}"; do
   install -m 644 "$PREFIX/deploy/$unit.service" "/etc/systemd/system/$unit.service"
 done
@@ -241,6 +248,10 @@ fi
 if [ "$listener" -eq 1 ] && grep -Eq '^BRIDGE_TOKEN=.+' "$PREFIX/listener.env"; then
   systemctl restart x100-listener
   started+=(x100-listener)
+fi
+if [ "$wifi_watch" -eq 1 ]; then
+  systemctl restart x100-wifi-watch
+  started+=(x100-wifi-watch)
 fi
 if [ "$bridge" -eq 1 ] && [ -n "$(get_env "$PREFIX/bridge.env" AWS_IOT_ENDPOINT)" ] &&
   [ ! -f /etc/systemd/system/x100-bridge.service.d/alexa.conf ]; then
