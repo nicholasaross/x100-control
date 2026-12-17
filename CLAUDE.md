@@ -641,8 +641,9 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   hasn't been needed yet either: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
   day with Nick's OK (its quirks, above: the 120 s after a start). Not yet installed, nor seen on the real
-  projector. One gap is left, as too rare to matter: by the plug's watts, if it's switched off within
+  projector. One gap is left, as too rare to matter: by the plug's watts, if it goes off again within
   about 17 s of a start, before its draw has reached 50 W, "on" still gets "ok" until the 120 s are up.
+  Whether it takes an "off" that early isn't known (the simulator's doesn't).
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.
