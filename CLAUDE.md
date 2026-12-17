@@ -260,6 +260,10 @@ the wall.
     It believes the reading only once a second reading agrees: 15 s later (`standby_confirm_seconds`),
     waiting 2 s for the answer about its input (`confirm_input_wait`). A command in between counts as
     that second reading. Otherwise one slow answer would stick, as standby means power checks only.
+    If an "on" brings the first such reading, it waits for the second, a second or so later: then it goes
+    out, or is dropped if the projector was on after all. (Before 17 December it got "ok", unsent.)
+  - **For 90 s after its own "on" (`X100_WARMUP_SECONDS`), takes a standby reading for a start-up dip,**
+    but not once it has been on and a second reading has shown it off again.
   - **Says what came before a hang.** "Acknowledged power on but hasn't started" now adds how long it
     had been in standby, how it got there (the bridge, its remote or itself, or a cut), and how many
     power checks, unanswered ones and full readings the bridge made meanwhile. An "on" that doesn't
@@ -334,7 +338,12 @@ the wall.
       in its answers as it starts looks the same, so an "off" can wait up to a minute or so longer.
     - A waiting "off" is dropped once the projector has gone off some other way: at once by the plug's
       watts, or after 15 s of standby readings (`standby_confirm_seconds`), as those dips are shorter.
-    - Why: on 17 December, without the plug's readings, an "off" was waiting when the projector went off
+    - If it has gone off since that start (its remote, say), an "on" waits too: "Righto. It's only just
+      been switched, so it'll come on in a minute or two" (`queued_on_held`). It goes out once the 120 s are
+      up. Meanwhile the bridge asks nothing for it. It's dropped if the projector comes on some other way,
+      "off" is asked, or a restart is. Before 17 December it got "ok", and nothing was sent; or after a
+      start by its remote, "It's only just been started".
+    - Why a waiting "off" is dropped: on 17 December, without the plug's readings, one was waiting when the projector went off
       and, 62 s later, on again, neither by the bridge. The "off" stayed, and its hold still ran from
       the first time the bridge saw it on. It happened to expire, but could have gone out too soon
       after the real start. `test_power_quirks.py` shows that hang in the simulator, then prevented.
@@ -629,11 +638,10 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   How it does against a real failure isn't known yet, as that can't be staged without cutting the Pi off:
   look for its lines in `journalctl -u x100-wifi-watch` after the Pi next drops out. The waiting restart
   hasn't been needed yet either: look for `backstop: … waiting until`.
-- **An "on" that's answered "ok" but not sent,** found in the simulator on 17 December, not fixed. If
-  its remote (or the projector itself) switches it off within 120 s of a start, "on" gets "ok" until the
-  120 s are up, though nothing goes out: `_apply` takes "within the hold" for "it's starting up". The
-  bridge should say it's waiting, and send it once the hold is over, or say why not. Ask Nick first, as
-  it's a power rule.
+- **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
+  day with Nick's OK (its quirks, above: the 120 s after a start). Not yet installed, nor seen on the real
+  projector. One gap is left, as too rare to matter: by the plug's watts, if it's switched off within
+  about 17 s of a start, before its draw has reached 50 W, "on" still gets "ok" until the 120 s are up.
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.

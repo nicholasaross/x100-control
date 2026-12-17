@@ -357,7 +357,8 @@ over RS-232 (see the last point), and seven of the clips gave the same results o
   * sends no power command for 2 minutes after the projector starts (by voice, remote or its button):
     an "off" waits, and a repeated "on" isn't sent. With a plug, the 2 minutes run from the start its
     draw shows, so after an "on" it didn't take, from its remote's start. If the projector goes off some
-    other way meanwhile, the waiting "off" is dropped, and another start begins the 2 minutes again;
+    other way meanwhile, the waiting "off" is dropped, and another start begins the 2 minutes again. An
+    "on" after that waits for the rest of the 2 minutes, says so, and then goes out;
   * never sends "on" by itself, and says "ok" to an "on" only once the projector has visibly started
     (from standby it stops answering about its volume at once), about 3 s after the command.
 

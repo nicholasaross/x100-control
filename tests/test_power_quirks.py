@@ -1804,6 +1804,147 @@ def test_without_fresh_readings_from_the_plug_the_standby_that_looks_on_still_ge
         core.stop()
 
 
+# ---------------------------------------------------------------------------- an "on" that has to wait
+
+
+def on_and_off_again(core, srv, started_by):
+    """Started, seen on, and switched off by its remote, all within the hold after the start."""
+    if started_by == "the bridge":
+        assert core.submit_and_wait(ON)["ok"]
+    else:
+        press_remote(srv)
+    assert wait_for(lambda: core.state.power == PowerState.ON and mock_power(srv) == PowerState.ON, limit=4)
+    if not core._by_watts:
+        time.sleep(0.6)  # past settle_seconds, when a standby reading may be a hiccup as it starts
+    press_remote(srv)
+    assert wait_for(lambda: core.state.power == PowerState.OFF and mock_power(srv) == PowerState.OFF, limit=3)
+    assert core._start_held()
+
+
+@pytest.mark.parametrize("started_by", ["the bridge", "its remote"])
+def test_an_on_after_it_started_and_went_off_again_waits_and_is_sent(x100, caplog, started_by):
+    """Found in the simulator on 17 December 2026: within 2 minutes of a start the bridge took "on" for done, as it was
+    "starting up", though its remote had switched it off again. It said "ok", and sent nothing."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug = watts_bridge(x100, start_hold_seconds=4.0)
+    try:
+        on_and_off_again(core, x100, started_by)
+        held_until, heard = core._started_at + 4.0, len(x100.state.log)
+        result = core.submit_and_wait(ON)
+        assert result["ok"] and result["deferred"] and result["reason"] == "queued_on_held"
+        time.sleep(max(0.0, held_until - 0.2 - time.monotonic()))
+        assert x100.state.log[heard:] == []  # not sent within the hold, and nothing asked meanwhile
+        assert wait_for(lambda: x100.state.log[heard:heard + 1] == ["W 11 00 00"], limit=2)
+        assert time.monotonic() >= held_until
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON and core.state.power == PowerState.ON, limit=4)
+        assert not core.pending and x100.state.log[heard:].count("W 11 00 00") == 1
+        assert any("until 4 s after the projector started" in m for m in said(caplog))
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_without_the_plug_an_on_that_waits_is_sent_too_and_asks_nothing_extra(x100, caplog):
+    """Questions just after it goes off are what seemed to hang it in standby, so waiting mustn't add any. And once it
+    has been on and gone off, a standby reading soon after the bridge's "on" no longer means it's still starting: that
+    began the hold again at each reading, and "on" was taken for done."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core = bridge(x100, start_hold_seconds=7.0, warmup_seconds=7.0, fast_poll_window=0, poll_interval=0.3)
+    try:
+        on_and_off_again(core, x100, "the bridge")
+        core.cfg.poll_interval = 30  # after one more poll, any question would be the waiting "on"'s doing
+        time.sleep(0.8)
+        held_until, heard = core._started_at + 7.0, len(x100.state.log)
+        result = core.submit_and_wait(ON)
+        assert result["ok"] and result["deferred"] and result["reason"] == "queued_on_held"
+        asked = len(x100.state.log)  # the command's own reading, if it needed one
+        time.sleep(max(0.0, held_until - 0.2 - time.monotonic()))
+        assert set(x100.state.log[asked:]) <= {"R 11 00"}  # the power check, as ever in standby, and nothing else
+        assert not any("OFF -> WARMING (reading OFF" in m for m in power_changes(caplog))
+        assert wait_for(lambda: writes_since(x100, heard) == ["W 11 00 00"], limit=2)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=4)
+    finally:
+        core.stop()
+
+
+def writes_since(srv, at):
+    return [entry for entry in srv.state.log[at:] if entry.startswith("W ")]
+
+
+def test_without_the_plug_an_on_before_the_bridge_notices_it_went_off_is_sent_too(x100, caplog):
+    """The same fault without the plug, whenever it started: the first standby reading after on isn't believed until a
+    second agrees, and until then "on" was taken for done. Now it waits for that second reading."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core = bridge(x100, start_hold_seconds=0.5, fast_poll_window=0)  # it polls every 30 s
+    try:
+        started_and_settled(core, x100)
+        press_remote(x100)
+        assert wait_for(lambda: mock_power(x100) == PowerState.OFF)
+        assert core.state.power == PowerState.ON  # it hasn't noticed
+        heard = len(x100.state.log)
+        result = core.submit_and_wait(ON)
+        assert result["ok"] and result["deferred"] and "reason" not in result  # "in a few seconds"
+        assert wait_for(lambda: writes_since(x100, heard) == ["W 11 00 00"], limit=2)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=4)
+    finally:
+        core.stop()
+
+
+def test_without_the_plug_a_slow_answer_while_its_on_gets_no_on(x100, caplog):
+    """The other way round: it's on, and only slow to answer about its input (2 November 2026)."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core = bridge(x100, start_hold_seconds=0.5, fast_poll_window=0)
+    try:
+        started_and_settled(core, x100)
+        heard = len(x100.state.log)
+        with x100.state.lock:
+            x100.state.drop_input_replies = 1
+        assert core.submit_and_wait(ON)["ok"]
+        assert wait_for(lambda: not core.pending, limit=2)
+        time.sleep(0.5)
+        assert not writes_since(x100, heard) and core.state.power == mock_power(x100) == PowerState.ON
+        assert any(m.startswith("dropping the waiting 'on': the projector is on already") for m in said(caplog))
+    finally:
+        core.stop()
+
+
+def test_an_on_that_waits_is_dropped_once_it_has_come_on(x100, caplog):
+    """The hazard of waiting: left in the queue, it would switch the projector on again after its next "off"."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug = watts_bridge(x100, start_hold_seconds=4.0)
+    try:
+        on_and_off_again(core, x100, "the bridge")
+        heard = len(x100.state.log)
+        assert core.submit_and_wait(ON)["reason"] == "queued_on_held"
+        press_remote(x100)  # on, by its remote, before the wait is over
+        assert wait_for(lambda: core.state.power == PowerState.ON, limit=4)
+        assert wait_for(lambda: any(m.startswith("dropping the waiting 'on': the projector is on already")
+                                    for m in said(caplog)), limit=1)
+        assert not core.pending
+        press_remote(x100)  # and off again
+        assert wait_for(lambda: core.state.power == PowerState.OFF, limit=3)
+        time.sleep(max(0.0, core._started_at + 4.5 - time.monotonic()) if core._started_at else 4.5)
+        assert not writes_since(x100, heard) and mock_power(x100) == PowerState.OFF
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_off_calls_off_an_on_that_waits(x100):
+    core, plug = watts_bridge(x100, start_hold_seconds=3.5)
+    try:
+        on_and_off_again(core, x100, "the bridge")
+        held_until, heard = core._started_at + 3.5, len(x100.state.log)
+        assert core.submit_and_wait(ON)["reason"] == "queued_on_held"
+        off = core.submit_and_wait(OFF)
+        assert off["ok"] and not off["deferred"] and not core.pending
+        time.sleep(max(0.0, held_until + 0.5 - time.monotonic()))
+        assert not writes_since(x100, heard) and mock_power(x100) == PowerState.OFF
+    finally:
+        plug.stop()
+        core.stop()
+
+
 # ---------------------------------------------------------------------------- the backstop: a restart at the wall
 
 BACKSTOP = dict(WATTS, plug_backstop=True, plug_cause_seconds=1.0, backstop_off_seconds=0.3, backstop_calm_seconds=0.5,
@@ -2032,6 +2173,23 @@ def test_while_a_restart_waits_on_gets_the_same_answer_and_off_calls_it_off(x100
         time.sleep(max(0.0, core._plug_off_at + 2.5 - time.monotonic()))
         assert switch.sent == [] and mock_power(x100) == PowerState.OFF
         assert any(m.startswith("backstop: 'off' asked: not cutting its power") for m in said(caplog))
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_restart_asked_for_takes_over_from_an_on_that_waits(x100):
+    """It's switched on after the restart, so an "on" still in the queue would be one too many."""
+    core, plug, switch = backstop_bridge(x100, start_hold_seconds=3.0)
+    try:
+        on_and_off_again(core, x100, "the bridge")
+        ons = len(writes(x100, "W 11 00 00"))
+        assert core.submit_and_wait(ON)["reason"] == "queued_on_held"
+        assert core.submit_and_wait(RESTART)["reason"] == "restart_soon"
+        assert not core.pending
+        assert wait_for(lambda: switch.sent == ["off", "on"], limit=5)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON and core._bs_state == "", limit=5)
+        assert len(writes(x100, "W 11 00 00")) == ons + 1
     finally:
         plug.stop()
         core.stop()

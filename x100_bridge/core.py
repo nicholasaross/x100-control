@@ -115,7 +115,8 @@ class Config:
     # power_up_quiet_seconds. The same after this computer starts up, in case the mains went off.
     # It also hung after an "off" 66 s after "on", so for start_hold_seconds after it starts, by any
     # means, no power command goes to it: an "off" waits, and a repeated "on" isn't sent. If it goes off
-    # meanwhile, some other way, a waiting "off" is dropped: it has what it asked for.
+    # meanwhile, some other way, a waiting "off" is dropped, as it has what it asked for, and an "on" waits
+    # for the rest of the time, then goes out (until 17 December 2026 it got "ok", and nothing was sent).
     # A power cut short enough to fall between two polls goes unseen, and booting looks just like
     # starting up, so the next poll's questions would hang it. So in standby the bridge asks only the
     # power query, every power_check_seconds, and asks the rest only when a command comes. Once it's on,
@@ -305,7 +306,8 @@ class BridgeError(Exception):
     "refused", and from the backstop, "restart_busy", "restart_on", "restart_wait", "restart_unable",
     "restart_failed" or "hung_again". An answer that's ok can carry one too (see _ack): "restarting" (it was hung,
     and is being restarted at the wall) or "restart" (as asked), "restarting_soon" or "restart_soon" (the same, but
-    not for a minute or two, as it's only just been switched), and after a restart, the news of how it went."""
+    not for a minute or two, as it's only just been switched), and after a restart, the news of how it went. Or
+    "queued_on_held": it will be switched on, but not until the hold after its last start is over."""
 
     def __init__(self, code: str, message: str, reason: str = ""):
         super().__init__(message)
@@ -384,6 +386,7 @@ class BridgeCore:
         self._seen = PowerState.UNKNOWN         # the latest reading, before _settle_power's adjustments
         self._last_reading: Optional[PowerReading] = None  # what it answered, for the log
         self._start_confirmed = False           # our last "on" was seen to start it
+        self._came_on_at: Optional[float] = None  # when the bridge last took it as on, however it got there
         # The link: it stopped answering (power queries only, now and then), or it has just started
         # answering again and may be booting (silence).
         self._lost_since: Optional[float] = None
@@ -621,7 +624,8 @@ class BridgeCore:
         except (ProjectorError, ValueError) as exc:
             error = BridgeError("INTERNAL_ERROR", str(exc))
         self._serial_said()
-        self._fast_poll()
+        if not self._on_held():
+            self._fast_poll()
         reason = self._reply_reason
         if self._bs_news and not self._bs_state:  # how the last restart went, with the next answer it fits
             if error is None and not reason:
@@ -709,6 +713,9 @@ class BridgeCore:
                     # Just after it first answers, a gap is a start-up hiccup; later, believe it.
                     settling = now - self.state.power_since < self.cfg.settle_seconds
                     power = PowerState.ON if settling else seen
+                elif (self.state.power == PowerState.OFF and self._came_on_at is not None
+                      and self._came_on_at >= self._sent_on):
+                    adjusted = ""  # it has been on since, and gone off again (its remote, say): not still starting
                 else:
                     power = PowerState.WARMING  # never resent: a second "on" while it starts can hang it
         prev = self.state.power
@@ -788,6 +795,8 @@ class BridgeCore:
                                    "standby that answers as if it were on, after a power cut)")
             else:
                 self._period_ended("a start the bridge didn't send (its remote, or its own button)")
+        if power == PowerState.ON and old != PowerState.ON:
+            self._came_on_at = time.monotonic()
         self.state.set_power(power)
 
     def _count(self, what: str) -> None:
@@ -861,6 +870,20 @@ class BridgeCore:
         return (self._power_query_lies and self._started_at is not None
                 and time.monotonic() - self._started_at < self.cfg.start_hold_seconds)
 
+    def _gone_off_since(self, power: PowerState) -> bool:
+        """Within the hold after a start, and in standby again: its remote, say, switched it off. Not a start whose
+        answers dip, nor an "on" that didn't take: it has been on since, or at least the bridge's "on" was seen to
+        start it."""
+        been_on = (self._came_on_at is not None and self._started_at is not None
+                   and self._came_on_at >= self._started_at)
+        return (power in (PowerState.OFF, PowerState.COOLING) and self._start_held()
+                and (been_on or self._start_confirmed))
+
+    def _on_held(self) -> bool:
+        """An "on" is waiting out the hold after a start. There's nothing to ask the projector until that's over:
+        questions soon after it goes off may be what hangs it in standby."""
+        return bool(self.pending) and self.pending[0].wait_for == PowerState.OFF and self._start_held()
+
     def _confirm_start(self) -> bool:
         """Only say "ok" to an "on" once the X100-4K has started: hung, it acknowledges "on" and stays
         in standby. Starting from standby, it stops answering about its volume at once, so a couple of
@@ -906,11 +929,11 @@ class BridgeCore:
 
     def _defer(self, op: Dict[str, Any], wait_for: PowerState, cmd_id: str) -> bool:
         deadline = time.monotonic() + self.cfg.defer_timeout
-        held_off = op.get("op") == "power" and wait_for == PowerState.ON and self._start_held()
-        if held_off and self._started_at is not None:  # it may wait out the whole hold, then expire as usual
+        held = op.get("op") == "power" and self._start_held()
+        if held and self._started_at is not None:  # it may wait out the whole hold, then expire as usual
             deadline = max(deadline, self._started_at + self.cfg.start_hold_seconds + self.cfg.defer_timeout)
         self.pending.append(Pending(op, wait_for, deadline, cmd_id))
-        if held_off:
+        if held:
             log.info("deferring %s until %.0f s after the projector started (sooner, it can hang)",
                      op, self.cfg.start_hold_seconds)
         elif wait_for == PowerState.ON and self._settling():
@@ -918,6 +941,13 @@ class BridgeCore:
         else:
             log.info("deferring %s until projector is %s", op, wait_for.value)
         return True
+
+    def _defer_on(self, op: Dict[str, Any], cmd_id: str) -> bool:
+        """An "on" that can't go out yet: it's only just going off, or it has gone off within the hold after a start,
+        or it may have gone off and a second reading will tell. If it turns out to be on, it's dropped."""
+        if self._start_held():
+            self._reply_reason = "queued_on_held"  # a minute or two, not a few seconds
+        return self._defer(op, PowerState.OFF, cmd_id)
 
     def _power_on_pending(self) -> bool:
         return any(p.op.get("op") == "power" and p.op.get("value") == "ON" for p in self.pending)
@@ -958,7 +988,11 @@ class BridgeCore:
             if want == "ON":
                 if power == PowerState.ON:
                     self._check_not_cold(power)
-                    return False
+                    if self._confirm_standby_at is None:
+                        return False
+                    return self._defer_on(op, cmd_id)  # it looked like standby just now: see _settle_power
+                if self._gone_off_since(power):
+                    return self._defer_on(op, cmd_id)
                 if power == PowerState.WARMING or self._start_held():
                     if self._seen == PowerState.OFF and not self._start_confirmed:
                         # Started (or asked to) but it looks like standby: another "on" this soon can hang it.
@@ -970,7 +1004,7 @@ class BridgeCore:
                                           "just_started")
                     return False  # it's starting up
                 if power == PowerState.COOLING:
-                    return self._defer(op, PowerState.OFF, cmd_id)
+                    return self._defer_on(op, cmd_id)
                 self._check_not_cold(power)
                 self._send_on()
                 # If it's hung, and the backstop has it, it's deferred: the "on" goes again once it has restarted.
@@ -1131,13 +1165,17 @@ class BridgeCore:
                 log.warning("giving up on deferred %s (projector never became %s)", head.op, head.wait_for.value)
                 self.pending.popleft()
                 continue
+            held_on = self._on_held()
             try:
-                power = self._current_power()
+                power = self.state.power if held_on else self._current_power()
             except Unreachable:
                 return
             if power == PowerState.OFF and self._drop_waiting_off():
                 continue
-            if power != head.wait_for:
+            if power == PowerState.ON and self._confirm_standby_at is None and self._drop_waiting(
+                    "ON", "the projector is on already"):
+                continue  # its remote, say: left waiting, it would switch it on again after its next "off"
+            if power != head.wait_for or held_on:
                 return
             is_power = head.op.get("op") == "power"
             if power == PowerState.ON and (self._settling() or (is_power and self._start_held())):
@@ -1158,11 +1196,15 @@ class BridgeCore:
         standby for a few seconds at a time, so without the plug's watts it has to stay that way a while first."""
         if not self._by_watts and time.monotonic() - self.state.power_since < self.cfg.standby_confirm_seconds:
             return False
-        waiting = [p for p in self.pending if p.op.get("op") == "power" and str(p.op.get("value")).upper() == "OFF"]
+        return self._drop_waiting("OFF", "the projector is in standby already")
+
+    def _drop_waiting(self, value: str, why: str) -> bool:
+        """Drops an "on" or "off" that's waiting, if there is one."""
+        waiting = [p for p in self.pending if p.op.get("op") == "power" and str(p.op.get("value")).upper() == value]
         if not waiting:
             return False
         self.pending = deque(p for p in self.pending if p not in waiting)
-        log.info("dropping the waiting 'off': the projector is in standby already")
+        log.info("dropping the waiting '%s': %s", value.lower(), why)
         return True
 
     # ------------------------------------------------------------------ polling
@@ -1200,7 +1242,8 @@ class BridgeCore:
     def _schedule_poll(self) -> None:
         # From the *new* state, so a warm-up started with the remote is followed closely too.
         now = time.monotonic()
-        busy = self.pending or self.state.power in (PowerState.WARMING, PowerState.COOLING)
+        waiting = self.pending and not self._on_held()
+        busy = waiting or self.state.power in (PowerState.WARMING, PowerState.COOLING)
         fast = busy or now < self._fast_until
         self._next_full_poll = now + (self.cfg.fast_poll_interval if fast else self.cfg.poll_interval)
         if self._confirm_standby_at is not None:  # a standby reading to check again
@@ -1583,6 +1626,7 @@ class BridgeCore:
     def _bs_begin(self, found: str, on_at: Optional[float] = None) -> None:
         self._bs_found, self._bs_found_at, self._bs_on_at = found, time.monotonic(), on_at
         self._bs_then_on, self._bs_back_at, self._bs_news = True, None, ""  # a new one: the last one's news is moot
+        self._drop_waiting("ON", "the restart will switch the projector on")
         self._bs_to("verdict")
 
     def _bs_end(self, outcome: str, news: str = "", warn: bool = False) -> None:
