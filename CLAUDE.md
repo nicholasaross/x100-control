@@ -630,8 +630,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     plug for a settings change went unseen the same way.
   - Power-cycling a hang (the backstop): agreed with Nick on 22 November 2026, built, and turned on
     at 21:07 on 6 December (`X100_PLUG_BACKSTOP=true`). With few hangs now, it seldom acts.
-    Nick set it up himself, with two scripts in his home folder on the Pi (`x100-mqtt-setup.sh`, and
-    `x100-backstop.sh check|on|off`), now in `deploy/` too:
+    Nick set it up himself, with two scripts that are now in `deploy/` (`x100-mqtt-setup.sh`, and
+    `x100-backstop.sh check|on|off`):
     - The plug's MQTT control is on. RPC over MQTT stays off.
     - The broker has a login for the bridge, `x100-bridge`, on port 1884, that may publish to
       `x100-plug/command/switch:0` and nothing else. Its password was made up on the Pi and written
