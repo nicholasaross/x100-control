@@ -412,6 +412,11 @@ the wall.
     in the room too. 3 commands were a second try within a minute.
   - Raising `WAKE_THRESHOLD` (0.4) would miss Nick: 8 of his 35 real wakes scored under 0.5, and 14 of
     the 42 in December. So some of his are probably under 0.4, and missed with nothing in the log.
+  - How loud the wake word was tells them apart better than its score. The log has it as the boost the
+    command got (`command boosted +7 dB`; loud enough, and it isn't mentioned). From 1 to 27 December, half
+    of the wakes with a command needed 7 dB or less, and half of the others 28 dB or more. At 10 dB or less
+    were 33 of the 46 with a command, and 70 of the 1,331 without. So if it misses Nick, try a lower
+    threshold for loud wakes only: for all of them, it would bring many more false ones.
 - **Everything is played at 48 kHz** (`play_rate` in `chimes.py`), not at the speaker's default rate.
   Until this fix (27 December), the voice and the chimes played three times too fast on the Jabra, and as
   much too high.
