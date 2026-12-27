@@ -113,8 +113,8 @@ the wall.
   on apart from the other answers:
   - In standby, volume and mute answer but input doesn't.
   - While starting from standby, only the power query answers, for 30–70 s (67 s on 15 October).
-    Just before it comes on, it can answer mute on, then input 0x01, for a few seconds. Polling during
-    a normal start-up is safe.
+    Just before it comes on, it can answer mute on, then input 0x01, for a few seconds. (The 0x01 may only
+    come from the trace asking every second: below.) Polling during a normal start-up is safe.
 - **After mains power returns, it hangs if it's asked anything except the power query.**
   - For about 25–30 s its main processor boots and only the power query answers. Then it gives odd
     values (mute on, volume 0/16, input 0x10) and flips between standby and starting.
@@ -209,6 +209,24 @@ the wall.
 - **While on, it can be slow to answer about its input:** on 2 November, 31 s after its picture
   appeared, it didn't answer within 0.6 s but did answer about volume and mute. That looks just like
   standby. Perhaps its menu was open, or an input was being unplugged.
+- **Asked about its input within about 0.8 s of its volume or mute, it answers 0x01, whatever the input.** A
+  little later it's right (0x03 for HDMI 1).
+  - From 17 November to 27 December, 58 of the 59 answers that soon were wrong, and 179 of the 180 later
+    ones right. Both exceptions came during a start. The wrong ones came 0.26 to 0.75 s after, and the
+    soonest right ones 0.81 and 1.5 s after.
+  - It's the projector's own answer. On 27 December, a capture of every frame while it was on had exactly
+    one answer to each of 68 questions. So it isn't a copy of the power query's answer, as was thought from
+    7 December.
+  - It does no harm: the bridge goes by whether it answers about its input, not by what it says, and asks
+    about that before volume and mute. But `x100ctl trace` and `watch` ask everything every second, so the
+    input they show is wrong from the second round on. `--interval 2` should show the right one.
+- **After its mains power returns, it can give each answer about input, volume and mute twice,** the copy
+  within 0.1 s (`nobody was waiting for` in the log). The bridge clears the line before each question, so it
+  does no harm.
+  - Seen after 5 power-ups from 17 November to 17 December, in standby and on, but not after 2 others. Also
+    on the morning of 17 December, after no power-up that's known. That stopped once it had been off and on.
+  - On 17 November a 0x06 in standby looked like a slow answer about its input. It was a copy of the answer
+    about its volume, which was 6. So ordinary standby doesn't answer about its input at all.
 - So the bridge:
   - **After any failed reading:** asks only the power query, 2 s after the first failure and then
     every 30 s (`X100_OUTAGE_PROBE_SECONDS`).
@@ -391,6 +409,7 @@ the wall.
   - `x100ctl listen` sends nothing and prints whatever the projector says unprompted.
   - `x100ctl trace --power-only` asks only the power query.
   - Plain `trace` asks everything, which hangs it while it boots.
+  - `x100ctl -v` logs every frame sent and received.
 - **`x100/mock.py` reproduces all of this in quirks mode,** through `hang_if_asked_while_booting`,
   `hang_if_off_within`, `cold_standby_after_power_up`, `power_cut()`, `power_restored()` and
   `boot_seconds`. `hang_if_asked_after_off` stands for the standby hangs: questions soon after an
@@ -636,28 +655,6 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   - Still off by default in the code. README.md and `bridge.env.example` no longer call it an
     experiment, and recommend it for an X100-4K. Making it the default when a plug is set is a
     possible next step.
-- **A late answer in standby, 17 November.** Twice, at 16:53:54 and 17:34:45, the first reading after
-  a restart for a new build got 9 bytes just after its question about the input had timed out
-  (600 ms): a reply worth 6 (`05 14 00 03 00 00 00 06 1d`). So its standby seems to answer "input?"
-  slowly, with 0x06, rather than not at all. If more appear (`nobody was
-  waiting for` in the log), a long wait for that answer could read standby as on: the standby recheck
-  waits 2 s (`confirm_input_wait`). With `X100_PLUG_STATE` and fresh readings there are no rechecks.
-  - On 6 December, the first readings after two restarts of the bridge (once in the standby that
-    answers like on, once while on) got each answer about input, volume and mute twice, the copy
-    within 0.1 s. The bridge clears the line before each question, so it took no harm. The copy of
-    the last answer waited until the next command.
-  - That day, `x100ctl trace` also read its input as 0x01 for its first minute on, with the Roku's
-    picture showing. The bridge read 0x03 (HDMI 1) two minutes later. In October, 0x01 was seen for
-    a few seconds just before the picture.
-  - On 7 December both traces read 0x01 the whole time it was on, except once (0x03) as it came on.
-    The bridge read 0x03 at the same moments, and its readings after its restart at 12:04 got the
-    copies again. 0x01 is what the power query answers for on, so a copy of that answer may be
-    taken for the input's. Frames carry no question ID. `x100ctl -v` logs every frame sent and
-    received: a few seconds of it while on, with the bridge stopped, would settle it. If so, the
-    bridge could drop an identical copy after each answer, with a simulator test first.
-  - The capture is ready but hasn't been run: `sudo ~/x100-frames.sh` on the Pi, once the projector has been
-    on for 2 minutes. It stops the bridge for about 40 s, only asks questions, and starts it again. The
-    bridge's own log has never shown a copy of the power answer, so the theory may be wrong.
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
 - **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). In build
