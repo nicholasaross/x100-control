@@ -403,12 +403,26 @@ the wall.
 - **Chimes:** two rising notes for ok, two level notes for queued (accepted, but waiting until the
   projector is ready, such as an "off" in the 2 minutes after a start), two falling notes for fail,
   and one low note when no command followed "Hey Jarvis".
-  - The low note is off on Nick's Pi since 22 November (`UNCLEAR_CHIME=false` in listener.env; the old
-    file is kept beside it). From 2 to 22 November "Hey Jarvis" fired 1,022 times, and only 35 were
-    followed by a command: about 50 false wakes a day, from voices in the room, as often with the
-    projector off as on. The note helped only 4 times, when a real command wasn't caught. Without it,
-    a missing "ok" chime says "say it again".
-  - Raising `WAKE_THRESHOLD` (0.4) would miss Nick: 8 of his 35 real wakes scored under 0.5.
+  - The low note is off on Nick's Pi since 22 November (`UNCLEAR_CHIME=false` in listener.env). From 2 to
+    22 November "Hey Jarvis" fired 1,022 times, and only 35 were followed by a command: about 50 false
+    wakes a day, from voices in the room, as often with the projector off as on. The note helped only 4
+    times, when a real command wasn't caught. Without it, a missing "ok" chime says "say it again".
+  - From 1 to 27 December it fired 1,363 times, 42 of them with a command. 78 clear ones (0.9 or more)
+    had none, but nobody reached for the remote within 3 minutes of any, so they were probably voices
+    in the room too. 3 commands were a second try within a minute.
+  - Raising `WAKE_THRESHOLD` (0.4) would miss Nick: 8 of his 35 real wakes scored under 0.5, and 14 of
+    the 42 in December. So some of his are probably under 0.4, and missed with nothing in the log.
+- **Everything is played at 48 kHz** (`play_rate` in `chimes.py`), not at the speaker's default rate.
+  Until this fix (27 December), the voice and the chimes played three times too fast on the Jabra, and as
+  much too high.
+  - PortAudio asks the mic side first, and keeps its rate for the speaker: 16 kHz in the listener. But the
+    Jabra's speaker asks for full USB packets (`bmAttributes 0x81` in `lsusb -v`), so Linux sends it 48
+    samples a millisecond at any rate. 2 s of silence took 0.65 s at 16 kHz, and 2 s at 48 kHz.
+  - Nick reported it on 7 December. That day's test missed it: while the service has the mic, any other
+    program sees only the speaker, so its default is 48 kHz. That goes for `--play-replies` too.
+  - PortAudio also drops what's left in its buffer when a stream stops, so each sound now has 0.2 s of
+    silence after it.
+  - The log says the rate (`chimes on …, at 48000 Hz`), and warns once if a spoken reply `plays too fast`.
 - **Spoken replies (`replies.py`) stand in for the level and falling notes.** Nick chose the voice on
   7 November 2026: Piper's semaine voice, speaker 2 ("Obadiah"), 3.5 semitones lower at the same
   pace, with a little growl and gravel ("gruff"; the "sillier" 6.5 semitones was too much).
@@ -421,8 +435,8 @@ the wall.
     voice first (80 MB, checksummed, unpacked only inside its own folder). They're named by a hash
     of the line, voice and effect, so changing any of them makes fresh clips at the next install.
   - A reply with no clip plays its chime. `REPLIES=chimes` turns the voice off.
-  - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Not yet
-    heard on the Jabra.
+  - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Nick has
+    only heard it on the Jabra too fast (above), so whether it's loud enough isn't settled.
 - **On the Pi 3**, the wake word takes about 26 ms per 80 ms frame and the command spotter about
   24 ms.
 - **Keep ONNX intra-op spinning off** (`allow_spinning=0` in `wake.py`). With it on, the listener
@@ -475,7 +489,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     first install after them (6242a37a, 22 November) needed `sudo rm` once, and left nothing of
     root's behind, so a plain `rm` works now.
 
-  - `install.sh` keeps bridge.env, listener.env, config/, models and clips.
+  - `install.sh` keeps bridge.env, listener.env, config/, models and clips. It clears anything else out of
+    `/opt/x100-control`, including copies like `bridge.env.bak-…`, so keep those somewhere else.
   - It ends by printing the installed build ID. Check that it matches the one make_release printed.
   - Older zips from before the move may still be in Nick's home folder. Never send those.
 - **Install over SSH:** Nick's SSH key is on the Pi, so `scp` and read-only `ssh` commands work from
@@ -512,10 +527,11 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-17)
+## Open items (as of 2026-12-27)
 
 - **The standby hangs are far rarer now the bridge asks nothing in standby, but they haven't stopped:**
   2 since 5 December (its quirks, above). The hang test ran from 18 October to 5 December, and is closed.
+  - None in the 20 standby periods from 09:00 on 17 December to 27 December.
   - From 17:06 on 2 November to 17 November it hung in 5 of 18 standby periods (7, 8, 9, 16 and
     17 November), with build bbc37ab4, hourly checks (`X100_POWER_CHECK_SECONDS=3600`), and the
     CEC traffic cut (the Fire TV stick removed, the Roku's "1-touch play" off). From 18 to 27
@@ -527,9 +543,9 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     3c55fa0d since 11:18 on 17 December: the Wi-Fi check, the waiting "off" and the waiting restart;
     8f216d82 since 13:32 that day: the waiting "on"),
     with `X100_PLUG_MQTT=127.0.0.1:1884`, `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and
-    `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env (the old one is kept beside it, as
-    `bridge.env.bak-20261117-164935`). While the plug's readings are fresh, the bridge asks the
-    projector nothing in standby, and nothing after an "off". It still sends its own serial "off".
+    `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env. While the plug's readings are fresh, the
+    bridge asks the projector nothing in standby, and nothing after an "off". It still sends its own
+    serial "off".
   - **The result, read on 5 December:** no hangs in 16 standby periods, 6 of them after the
     bridge's own "off". All 17 voice commands got "ok". The numbers are with its quirks, above.
     Keep `X100_PLUG_STATE=true` in Nick's bridge.env.
@@ -629,6 +645,11 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     taken for the input's. Frames carry no question ID. `x100ctl -v` logs every frame sent and
     received: a few seconds of it while on, with the bridge stopped, would settle it. If so, the
     bridge could drop an identical copy after each answer, with a simulator test first.
+  - The capture is ready but hasn't been run: `sudo ~/x100-frames.sh` on the Pi, once the projector has been
+    on for 2 minutes. It stops the bridge for about 40 s, only asks questions, and starts it again. The
+    bridge's own log has never shown a copy of the power answer, so the theory may be wrong.
+- **The voice at the right speed,** built on 27 December (listener notes, above). Not yet installed, and
+  not yet heard by Nick. The chimes will sound lower and longer too, as they were meant to.
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
 - **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). In build
@@ -638,13 +659,16 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - **`x100-wifi-watch`, the waiting "off" and the waiting restart,** built on 17 December, are in build
   3c55fa0d, installed at 11:18 that day. `x100-wifi-watch` started, and logged `watching the Wi-Fi: …`.
   How it does against a real failure isn't known yet, as that can't be staged without cutting the Pi off:
-  look for its lines in `journalctl -u x100-wifi-watch` after the Pi next drops out. The waiting restart
+  look for its lines in `journalctl -u x100-wifi-watch` after the Pi next drops out. By 27 December it
+  hadn't had to step in: NetworkManager had recovered by itself each time. The waiting restart
   hasn't been needed yet either: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
   day with Nick's OK (its quirks, above: the 120 s after a start). In build 8f216d82, installed at 13:32.
-  Not yet seen on the real projector. One gap is left, as too rare to matter: by the plug's watts, if it goes off again within
-  about 17 s of a start, before its draw has reached 50 W, "on" still gets "ok" until the 120 s are up.
-  Whether it takes an "off" that early isn't known (the simulator's doesn't).
+  - Seen on the real projector at 17:10 that day: its remote had started it and switched it off again, and
+    "on" came 8 s later. It waited until 120 s after the start, went out, and the projector started.
+  - One gap is left, as too rare to matter: by the plug's watts, if it goes off again within about 17 s of
+    a start, before its draw has reached 50 W, "on" still gets "ok" until the 120 s are up. Whether it
+    takes an "off" that early isn't known (the simulator's doesn't).
 - **Not yet shown on the real projector:** that the power query every 2 s is harmless while it boots.
   So far only a single power query during a boot is known to be fine. `x100ctl trace --power-only
   --interval 2` across a power-up would show it.
