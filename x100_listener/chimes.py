@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Dict, Optional, Protocol
+from typing import Any, Dict, Optional, Protocol
 
 import numpy as np
 
@@ -35,6 +35,9 @@ CHIMES = {
     "wake": [("A5", 0.06)],
 }
 TAIL = 0.15  # keep ignoring the mic this long after a chime ends (room echo)
+PLAY_RATE = 48000  # what to play at, if the speaker takes it (play_rate says why)
+BUFFERED = 0.1     # seconds of sound to keep ready, so a busy Pi leaves no gaps
+RUN_OUT = 0.2      # silence after each sound: a stream drops what's still in its buffer when it stops
 
 
 QUEUED_REPLIES = ("restart", "restarting", "restart_soon", "restarting_soon")  # accepted: it comes on afterwards
@@ -91,6 +94,21 @@ class NullChimes:
         return False
 
 
+def play_rate(sd: Any, device: Optional[int], default: float) -> int:
+    """48 kHz if the speaker takes it, or else its default rate.
+
+    A speakerphone's default can be its mic's: PortAudio asks the mic first, and keeps its rate for the speaker if
+    that takes it too. For the Jabra Speak 510 that's 16 kHz, where everything played three times too fast. Its
+    speaker asks for full USB packets, so Linux sends it 48 samples a millisecond at any rate, which is only right
+    at 48 kHz. (Test it as the listener: a program that starts while the mic is in use sees a default of 48 kHz.)
+    """
+    try:
+        sd.check_output_settings(device=device, channels=1, dtype="float32", samplerate=PLAY_RATE)
+    except Exception:  # sounddevice raises PortAudioError / ValueError
+        return int(default)
+    return PLAY_RATE
+
+
 class SoundDeviceChimes:
     def __init__(self, device: Optional[int] = None, volume: float = 0.3):
         import sounddevice as sd
@@ -99,12 +117,13 @@ class SoundDeviceChimes:
         self.device = device
         info = sd.query_devices(device, "output")
         self.name = info["name"]
-        self.rate = int(info["default_samplerate"])
+        self.rate = play_rate(sd, device, info["default_samplerate"])
         self._tones: Dict[str, np.ndarray] = {k: tone(k, self.rate, volume) for k in CHIMES}
         self._clips: Dict[str, np.ndarray] = {}
         self._busy_until = 0.0
         self._lock = threading.Lock()
-        log.info("chimes on %s", self.name)
+        self._said_too_fast = False
+        log.info("chimes on %s, at %d Hz", self.name, self.rate)
 
     def use_clips(self, clips: Dict[str, np.ndarray]) -> None:
         """Spoken replies, by name, already at this speaker's sample rate (replies.load_clips)."""
@@ -120,19 +139,28 @@ class SoundDeviceChimes:
             self._busy_until = time.monotonic() + len(sound) / self.rate + TAIL
         try:
             # Its own short-lived stream, so it never fights the mic's input stream.
-            stream = self._sd.OutputStream(device=self.device, samplerate=self.rate, channels=1, dtype="float32")
+            stream = self._sd.OutputStream(device=self.device, samplerate=self.rate, channels=1, dtype="float32",
+                                           latency=BUFFERED)
             stream.start()
             threading.Thread(target=self._write, args=(stream, sound), daemon=True).start()
         except Exception as exc:  # a chime must never take the listener down
             log.warning("couldn't play the %s chime: %s", kind, exc)
 
-    @staticmethod
-    def _write(stream, data: np.ndarray) -> None:
+    def _write(self, stream, sound: np.ndarray) -> None:
+        silence = np.zeros(int(RUN_OUT * self.rate), dtype=np.float32)
+        started = time.monotonic()
         try:
-            stream.write(data.reshape(-1, 1))
+            stream.write(np.concatenate([sound, silence]).reshape(-1, 1))
+            took = time.monotonic() - started
             stream.stop()
         finally:
             stream.close()
+        # Speech is long enough to time. Without this, only someone listening would notice.
+        seconds = len(sound) / self.rate
+        if seconds >= 1 and took < 0.8 * seconds and not self._said_too_fast:
+            self._said_too_fast = True
+            log.warning("%s plays too fast at %d Hz: %.1f s of speech took %.1f s", self.name, self.rate, seconds,
+                        took)
 
     def busy(self) -> bool:
         with self._lock:

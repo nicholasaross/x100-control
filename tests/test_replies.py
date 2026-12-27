@@ -5,9 +5,12 @@ is only fetched by --make-replies. Needs numpy and scipy, as the listener does.
 
 import hashlib
 import io
+import logging
 import os
 import re
+import sys
 import tarfile
+import threading
 import time
 
 import pytest
@@ -18,6 +21,7 @@ pytest.importorskip("scipy")
 from x100.mock import MockServer  # noqa: E402
 from x100_bridge.core import BridgeError  # noqa: E402
 from x100_bridge.local_api import LocalApi  # noqa: E402
+from x100_listener import main as lmain  # noqa: E402
 from x100_listener import models  # noqa: E402
 from x100_listener import replies  # noqa: E402
 from x100_listener.chimes import CHIMES, chime_for, pick_sound, tone  # noqa: E402
@@ -184,6 +188,104 @@ def test_the_clips_play_at_the_speakers_rate_and_volume(tmp_path):
         assert np.max(np.abs(clip)) == pytest.approx(0.6, abs=0.001)
     os.unlink(os.path.join(paths.replies_dir, clip_name("plug_off")))
     assert "plug_off" not in load_clips(paths, 16000, peak=0.6) and replies.missing(paths) == ["plug_off"]
+
+
+# ---------------------------------------------------------------------------- playing them
+
+
+class JabraOnAPi:
+    """Stands in for sounddevice with a Jabra Speak 510 on a Pi, as measured on 27 December 2026.
+
+    Its default rate is its mic's, 16 kHz, as PortAudio asks the mic first. But whatever rate its speaker is
+    opened at, Linux sends it 48 samples a millisecond, because it asks for full USB packets: 2 s of sound at
+    16 kHz took 0.65 s. And PortAudio drops what's still in a stream's buffer when the stream stops."""
+
+    SENT = 48000  # samples a second, at any rate
+
+    def __init__(self, rates=(8000, 16000, 48000), default=16000):
+        self.rates, self.default = rates, default
+        self.heard, self.done = np.zeros(0, dtype=np.float32), threading.Event()
+
+    def query_devices(self, device=None, kind=None):
+        info = {"name": "Jabra SPEAK 510 USB: Audio (hw:1,0)", "max_input_channels": 1, "max_output_channels": 2,
+                "default_samplerate": float(self.default)}
+        return [info] if device is None else info
+
+    def check_output_settings(self, device=None, channels=None, dtype=None, latency=None, samplerate=None):
+        if samplerate not in self.rates:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    def OutputStream(self, samplerate, latency=0.1, **settings):
+        self.check_output_settings(samplerate=samplerate)
+        jabra, buffered = self, int(1.3 * latency * samplerate)  # what was asked for, and a period more
+
+        class Stream:
+            def start(self):
+                self.sound = np.zeros(0, dtype=np.float32)
+
+            def write(self, data):  # returns once the last of it is in the buffer
+                time.sleep(max(0, len(data) - buffered) / jabra.SENT)
+                self.sound = np.concatenate([self.sound, data[:, 0]])
+
+            def stop(self):
+                self.sound = self.sound[:-buffered]
+
+            def close(self):
+                jabra.heard = self.sound
+                jabra.done.set()
+
+        return Stream()
+
+
+def player_on(speaker, tmp_path, monkeypatch):
+    """The chime player just as the listener makes it, with the stand-in voice's clips."""
+    make_replies(ModelPaths(str(tmp_path)), stand_in, report=None)
+    monkeypatch.setitem(sys.modules, "sounddevice", speaker)
+    return lmain.make_chimes(ListenerConfig(mic_device="Jabra", models_dir=str(tmp_path)))
+
+
+def test_the_voice_plays_at_its_own_pace_on_a_jabra(tmp_path, monkeypatch, caplog):
+    """It played three times too fast, and as much too high, until December 2026: at the Jabra's default rate."""
+    jabra = JabraOnAPi()
+    with caplog.at_level(logging.INFO, logger="x100.listener"):
+        player = player_on(jabra, tmp_path, monkeypatch)
+        player.play("refused")
+        assert jabra.done.wait(5)
+    rate, made = gruffen(stand_in, LINES["refused"])
+    voiced = jabra.heard[:np.flatnonzero(np.abs(jabra.heard) > 1e-3)[-1] + 1]
+    assert len(voiced) / jabra.SENT == pytest.approx(len(made) / rate, abs=0.01)
+    assert main_pitch(jabra.heard, jabra.SENT) == pytest.approx(main_pitch(made, rate), rel=0.03)
+    assert "at 48000 Hz" in caplog.text and "too fast" not in caplog.text
+
+
+def test_the_end_of_a_sound_isnt_cut_off(tmp_path, monkeypatch):
+    jabra = JabraOnAPi()
+    player = player_on(jabra, tmp_path, monkeypatch)
+    player.play("ok")
+    assert jabra.done.wait(5)
+    chime = tone("ok", jabra.SENT)
+    assert len(jabra.heard) >= len(chime) and np.allclose(jabra.heard[:len(chime)], chime, atol=1e-6)
+    assert not np.any(jabra.heard[len(chime):])
+
+
+def test_a_speaker_without_48_khz_plays_at_its_default_rate(tmp_path, monkeypatch):
+    player = player_on(JabraOnAPi(rates=(44100,), default=44100), tmp_path, monkeypatch)
+    assert player.rate == 44100
+    assert len(player._clips["refused"]) == pytest.approx(
+        len(gruffen(stand_in, LINES["refused"])[1]) * 44100 / RATE, abs=2)
+
+
+def test_the_log_says_when_the_voice_plays_too_fast(tmp_path, monkeypatch, caplog):
+    jabra = JabraOnAPi(rates=(16000,))  # nothing better to play it at
+    player = player_on(jabra, tmp_path, monkeypatch)
+    with caplog.at_level(logging.WARNING, logger="x100.listener"):
+        for _ in range(2):
+            jabra.done.clear()
+            player.play("refused")
+            assert jabra.done.wait(5)
+            assert wait_for(lambda: "too fast" in caplog.text)
+        time.sleep(0.1)  # for a second warning, if there were one
+    assert caplog.text.count("too fast") == 1 and "at 16000 Hz" in caplog.text  # once is enough
 
 
 # ---------------------------------------------------------------------------- fetching the voice
