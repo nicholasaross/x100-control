@@ -423,6 +423,10 @@ the wall.
   - PortAudio also drops what's left in its buffer when a stream stops, so each sound now has 0.2 s of
     silence after it.
   - The log says the rate (`chimes on …, at 48000 Hz`), and warns once if a spoken reply `plays too fast`.
+  - In build 96c840f8, installed at 09:04 on 27 December. Nick heard a reply from it at 09:23, and it sounds
+    right. There was no `plays too fast` in the log.
+  - To hear the listener itself, say "Hey Jarvis, restart the projector" with the picture showing. It
+    refuses out loud, and sends nothing. In standby, the same words restart the projector.
 - **Spoken replies (`replies.py`) stand in for the level and falling notes.** Nick chose the voice on
   7 November 2026: Piper's semaine voice, speaker 2 ("Obadiah"), 3.5 semitones lower at the same
   pace, with a little growl and gravel ("gruff"; the "sillier" 6.5 semitones was too much).
@@ -435,8 +439,8 @@ the wall.
     voice first (80 MB, checksummed, unpacked only inside its own folder). They're named by a hash
     of the line, voice and effect, so changing any of them makes fresh clips at the next install.
   - A reply with no clip plays its chime. `REPLIES=chimes` turns the voice off.
-  - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Nick has
-    only heard it on the Jabra too fast (above), so whether it's loud enough isn't settled.
+  - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Asked about
+    the loudness too on 27 December, Nick said it sounds right.
 - **On the Pi 3**, the wake word takes about 26 ms per 80 ms frame and the command spotter about
   24 ms.
 - **Keep ONNX intra-op spinning off** (`allow_spinning=0` in `wake.py`). With it on, the listener
@@ -500,7 +504,7 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
 - **Tags so far:** `build-94bd0861`, `build-e776ca5b`, `build-df034892`, `build-91c5549f`,
   `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, `build-6242a37a`, `build-a9e3a9ea`,
-  `build-3c55fa0d`, and `build-8f216d82`, the build installed since 13:32 on 17 December.
+  `build-3c55fa0d`, `build-8f216d82`, and `build-96c840f8`, the build installed since 09:04 on 27 December.
 
 ## Working with Nick
 
@@ -541,7 +545,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     November: the backstop, off, and the hold after a start timed from the start its draw shows;
     a9e3a9ea since 12:31 on 7 December: "on" from the standby that answers like on, by the watts;
     3c55fa0d since 11:18 on 17 December: the Wi-Fi check, the waiting "off" and the waiting restart;
-    8f216d82 since 13:32 that day: the waiting "on"),
+    8f216d82 since 13:32 that day: the waiting "on"; 96c840f8 since 09:04 on 27 December: the voice and
+    the chimes at 48 kHz),
     with `X100_PLUG_MQTT=127.0.0.1:1884`, `X100_PLUG_PREFIX=x100-plug`, `X100_PLUG_STATE=true` and
     `X100_POWER_UP_QUIET_SECONDS=60` added to bridge.env. While the plug's readings are fresh, the
     bridge asks the projector nothing in standby, and nothing after an "off". It still sends its own
@@ -648,8 +653,6 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   - The capture is ready but hasn't been run: `sudo ~/x100-frames.sh` on the Pi, once the projector has been
     on for 2 minutes. It stops the bridge for about 40 s, only asks questions, and starts it again. The
     bridge's own log has never shown a copy of the power answer, so the theory may be wrong.
-- **The voice at the right speed,** built on 27 December (listener notes, above). Not yet installed, and
-  not yet heard by Nick. The chimes will sound lower and longer too, as they were meant to.
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't
   remember the details, so it can't be placed.
 - **"On" from the standby that answers like on, agreed on 7 December** (its quirks, above). In build
