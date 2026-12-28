@@ -255,6 +255,8 @@ Built on 22 November 2026, as above, with these differences and details:
   fresh readings show standby power: on draws about 150 W, that standby about 14 W. It still checks
   2 s later that it started. Without fresh readings, nothing tells that standby from on, and it
   still asks for the remote. This goes for any "on", not only the backstop's.
+- **No reading after the wait, since 28 December 2026.** The plug's watts already say it's in standby, and
+  questions there are the risk. So once the wait is over, "on" goes out by them.
 - **First restarts by itself, 8 and 17 December 2026.** Both times the projector ignored an "on", and the
   bridge cut its power 10 s after it, and had it started again 1 min 45 s after the "on". On 8 December
   that was from the standby that answers as if it were on.
