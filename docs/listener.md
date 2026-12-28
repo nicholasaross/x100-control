@@ -1,0 +1,99 @@
+# The listener: what's been learnt
+
+For `x100_listener/`. README.md has the settings, and tests/README.md the accuracy tests with real speech.
+
+All dates are in 2026.
+
+## Chimes, and false wakes
+
+- **Chimes:** two rising notes for ok, two level notes for queued (accepted, but waiting until the
+  projector is ready, such as an "off" in the 2 minutes after a start), two falling notes for fail,
+  and one low note when no command followed "Hey Jarvis".
+  - The low note is off on Nick's Pi since 22 November (`UNCLEAR_CHIME=false` in listener.env). From 2 to
+    22 November "Hey Jarvis" fired 1,022 times, and only 35 were followed by a command: about 50 false
+    wakes a day, from voices in the room, as often with the projector off as on. The note helped only 4
+    times, when a real command wasn't caught. Without it, a missing "ok" chime says "say it again".
+  - From 1 to 27 December it fired 1,363 times, 42 of them with a command. 78 clear ones (0.9 or more)
+    had none, but nobody reached for the remote within 3 minutes of any, so they were probably voices
+    in the room too. 3 commands were a second try within a minute.
+  - **Don't set `WAKE_THRESHOLD` (0.4) by the scores in the log.** They're from the first 80 ms frame to
+    reach the threshold, not the peak. 8 of Nick's 35 real wakes were logged under 0.5, and 14 of the 42 in
+    December. But in a replay on the Mac (13 of its voices, 468 runs, the real models), those logged at 0.40
+    to 0.45 went on to peak at 0.96 (the median). So they don't show that a higher threshold would miss him,
+    or that some of his stay under 0.4. Until 28 December, CLAUDE.md took them to show both.
+  - How loud the wake word was tells them apart better than its score. The log has it as the boost the
+    command got (`command boosted +7 dB`; loud enough, and it isn't mentioned). From 1 to 27 December, half
+    of the wakes with a command needed 7 dB or less, and half of the others 28 dB or more. At 10 dB or less
+    were 33 of the 46 with a command, and 70 of the 1,331 without.
+  - **It misses about 1 command in 11,** after waking. From 2 November to 27 December it caught 90. About 9
+    more times it woke, caught nothing, and a second try within 17 s worked. 7 of those 9 were at 10 dB or
+    less. Why isn't known, as no recordings are kept. In the same replay, `KWS_BOOST=2.5`,
+    `KWS_THRESHOLD=0.15` and `PREROLL=1.0` caught no more than the settings now (419 to 423 of 457).
+  - `SAVE_CLIPS_DIR` keeps only 0.5 s before the wake word, which is too little to replay with `--wav`: only
+    16 of 226 such clips woke it again. With 2 s kept, all 226 did.
+
+## Greetings
+
+- **Greetings (`greetings.py`) stand in for the two rising notes:** a hello for "projector on" and a goodbye for
+  "projector off", in Japanese, by the time of day. Agreed with Nick on 28 December 2026.
+  - Only for a plain "ok" to a power command: done, there and then (or nothing to do, as it's on already). An "off"
+    that waits still gets "Righto…", and no goodbye when it goes out, as the listener isn't told.
+  - `greetings/` in Nick's checkout holds the clips, `SOURCE.md` (where they came from, and their terms) and
+    `greetings.csv` (when each plays). **Git ignores the folder,** as this repo is public and the clips may not be
+    shareable. README.md's table of them, with the credit to the artist, repeats the times: change both.
+  - "Thank you very much" is for `any` time: 33% of the time it plays in place of either (`ANY_TIME_CHANCE`), as he
+    asked.
+  - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
+    there apart from the zip ([releasing.md](releasing.md)). The listener reads them as it starts.
+  - They're made equally loud, with the highest peak among them where the spoken replies' is. At matching peaks they
+    differed by up to 5 dB. The gruff voice's own loudness was only estimated, with the same effect on the Mac's
+    voices, as the Pi was off the network: from 1 dB quieter to 3 dB louder than these.
+  - A greeting without its clip plays the rising notes (`chime_for`), and the log says why as it starts
+    (`greetings: …`). Any other name it doesn't know plays the falling notes.
+
+## Everything plays at 48 kHz
+
+- **Everything is played at 48 kHz** (`play_rate` in `chimes.py`), not at the speaker's default rate.
+  Until this fix (27 December), the voice and the chimes played three times too fast on the Jabra, and as
+  much too high.
+  - PortAudio asks the mic side first, and keeps its rate for the speaker: 16 kHz in the listener. But the
+    Jabra's speaker asks for full USB packets (`bmAttributes 0x81` in `lsusb -v`), so Linux sends it 48
+    samples a millisecond at any rate. 2 s of silence took 0.65 s at 16 kHz, and 2 s at 48 kHz.
+  - Nick reported it on 7 December. That day's test missed it: while the service has the mic, any other
+    program sees only the speaker, so its default is 48 kHz. That goes for `--play-replies` too.
+  - PortAudio also drops what's left in its buffer when a stream stops, so each sound now has 0.2 s of
+    silence after it.
+  - The log says the rate (`chimes on …, at 48000 Hz`), and warns once if a spoken reply `plays too fast`.
+  - In build 96c840f8, installed at 09:04 on 27 December. Nick heard a reply from it at 09:23, and it sounds
+    right. There was no `plays too fast` in the log.
+  - To hear the listener itself, say "Hey Jarvis, restart the projector" with the picture showing. It
+    refuses out loud, and sends nothing. In standby, the same words restart the projector.
+
+## Spoken replies
+
+- **Spoken replies (`replies.py`) stand in for the level and falling notes.** Nick chose the voice on
+  7 November 2026: Piper's semaine voice, speaker 2 ("Obadiah"), 3.5 semitones lower at the same
+  pace, with a little growl and gravel ("gruff"; the "sillier" 6.5 semitones was too much).
+  - The bridge gives each refusal a `reason` ("plug_off", "booting", …: `BridgeError`), and the
+    listener picks the line from that, or from the code when there's no reason.
+  - While it's left alone after a power cut, the reason is "booting" ("Give it a few minutes"), or with
+    90 s of the wait left or less, "booting_minute" ("Give it a minute"): all of Nick's 60 s wait.
+  - Its log says what it played after each command: `said "It didn't start. …"`, or the chime.
+  - Clips are made once by `x100-listener --make-replies`, which install.sh runs. It fetches the
+    voice first (80 MB, checksummed, unpacked only inside its own folder). They're named by a hash
+    of the line, voice and effect, so changing any of them makes fresh clips at the next install.
+  - A reply with no clip plays its chime. `REPLIES=chimes` turns the voice off.
+  - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Asked about
+    the loudness too on 27 December, Nick said it sounds right.
+
+## Speed, and the engines
+
+- **On the Pi 3**, the wake word takes about 26 ms per 80 ms frame and the command spotter about
+  24 ms.
+- **Keep ONNX intra-op spinning off** (`allow_spinning=0` in `wake.py`). With it on, the listener
+  used 236% CPU.
+- **Thread defaults:** `WAKE_THREADS` and `KWS_THREADS` default to 2 on machines with 4 or more
+  cores.
+- **Wake word and spotter:** the wake word rests while the spotter listens. openWakeWord's raw
+  buffer is capped at 16000 samples, which gives identical scores.
+- **A missing mic:** the listener waits for it, and loads its models once the mic appears.
