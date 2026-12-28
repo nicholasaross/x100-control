@@ -8,6 +8,12 @@ The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
 `-n 12` runs 12 tests at a time (pytest-xdist), which takes a bit over a minute. Nearly all of their time is
 waiting, so a few cores are enough. One at a time, with just `pytest`, they take about 10 minutes.
 
+GitHub runs them too, on each pull request and on `main` (`.github/workflows/checks.yml`). There, 11 are
+skipped: the 10 Alexa schema tests in `test_lambda.py`, and `test_voice_e2e.py`, as they need files that
+aren't in the repo.
+
+Many of them measure real time. If one fails only now and then, find out why, rather than running it again.
+
 * `test_protocol.py` – encoder/decoder checked byte-for-byte against ViewSonic's published command list.
 * `test_serial.py` – the RS-232 path, as on the Pi that does everything: the driver, the bridge (with
   its real 0.1 s pause between commands), the real `x100-bridge` process and `x100ctl probe`, all

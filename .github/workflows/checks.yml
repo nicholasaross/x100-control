@@ -34,5 +34,5 @@ jobs:
       - run: pipx install uv==0.14.0
       - run: uv venv -p 3.11 .venv311
       - run: uv pip install -p .venv311/bin/python -e '.[test]' numpy scipy
-      # Nearly all of the tests' time is waiting, so 12 at once is fine on 4 cores.
-      - run: .venv311/bin/python -m pytest -q -rfE -n 12
+      # -rfEs: name the tests that fail, and say why any are skipped.
+      - run: .venv311/bin/python -m pytest -q -rfEs -n 12
