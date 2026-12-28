@@ -53,13 +53,30 @@ More phrases (inputs, mute, volume) are one line of settings each: see [More com
 
 ### Greetings
 
-With clips of your own, "projector on" can get a hello and "projector off" a goodbye, by the time of day, in
-place of the two rising notes. Everything else sounds as before: an "off" that has to wait still gets "Righto…",
-and no goodbye later.
+With voice clips, "projector on" can get a hello and "projector off" a goodbye, by the time of day, in place of the
+two rising notes. Everything else sounds as before: an "off" that has to wait still gets "Righto…", and no goodbye
+later.
 
-Put the clips in a folder called `greetings`, as 16-bit mono WAV files, with a `greetings.csv` that says when each
-one plays. Git ignores the folder, and it's never in the release zip, as clips from elsewhere may not be yours to
-share.
+The clips used here are by the voice artist **[Maya Hinanogi](https://hinanogimaya.com/) (雛乃木まや)**, whose
+[free voice clips](https://hinanogimaya.com/download/) anyone may use, commercially or not. Credit isn't required,
+but the site says it's very welcome. Thank you!
+
+| Projector | Plays from | Phrase | Meaning | Original clip |
+|---|---|---|---|---|
+| on | 05:00 | おはようございます (ohayou gozaimasu) | Good morning | [voice-ohayougozaimasu.wav](https://hinanogimaya.com/459/) |
+| on | 12:00 | こんにちは (konnichiwa) | Hello, or good afternoon | [voice-konnithiha.wav](https://hinanogimaya.com/459/) |
+| on | 21:00 | こんばんは (konbanwa) | Good evening | [voice-konbanha.wav](https://hinanogimaya.com/459/) |
+| off | 05:00 | いってらっしゃい (itterasshai) | Have a good day (said to someone heading out) | [voice-itterassyai-akarume.wav](https://hinanogimaya.com/2844/) |
+| off | 11:00 | また明日 (mata ashita) | See you tomorrow | [voice-mata-ashita-akarume.wav](https://hinanogimaya.com/2986/) |
+| off | 21:00 | お休みなさい (oyasuminasai) | Good night | [voice-oyasuminasai-akarume.wav](https://hinanogimaya.com/753/) |
+| on or off | any time, 33% of the time | ありがとうございます！ (arigatou gozaimasu) | Thank you very much | [voice-arigatou-gozaimasu-akarume.wav](https://hinanogimaya.com/624/) |
+
+Each one links to its page on the artist's site, to hear it and download it. The clips aren't in this repo, as the
+site doesn't say whether they may be passed on. The copies used here are changed a little: the silence is trimmed,
+the volume matched, and they're 48 kHz mono.
+
+To use these or your own, put them in a folder called `greetings`, as 16-bit mono WAV files. Git ignores the folder,
+and it's never in the release zip. A `greetings.csv` in it says when each one plays. For example:
 
 ```
 filename,english_translation,type,play_from
