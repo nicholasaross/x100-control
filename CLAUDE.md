@@ -501,8 +501,12 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 
     uv venv -p 3.11 .venv311                     # the Pi's Python; uv downloads it if needed
     uv pip install -p .venv311/bin/python -e '.[test]' numpy scipy
-    .venv311/bin/python -m pytest -q
+    .venv311/bin/python -m pytest -q -n 12       # 12 at a time: a bit over a minute
 
+- **12 at a time (`-n 12`, from pytest-xdist),** however few cores there are, as nearly all of the tests' time
+  is waiting. One at a time, without `-n`, they take about 10 minutes.
+- **GitHub runs all of this too,** on each pull request and on `main`: `.github/workflows/checks.yml`, as two
+  checks, Linters and Tests. Change a command here and there together.
 - **pip refuses other Pythons, but uv doesn't:** uv ignores the upper bound in `requires-python`.
   install.sh asks uv for 3.11 by name, and here `.python-version` makes it uv's default.
 - **Two exceptions run elsewhere:** `tools/make_release.py` runs under the Mac's own `python3`
@@ -512,7 +516,7 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   that's done, as tests/README.md describes.
 
     ruff check --select E4,E7,E9,F .                       # clean
-    shellcheck deploy/install.sh tools/check-pi-wheels.sh  # clean
+    shellcheck deploy/*.sh tools/*.sh alexa/infra/*.sh     # clean
 
 ## Releasing to the Pi
 

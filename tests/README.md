@@ -1,9 +1,12 @@
 # Tests
 
     pip install -e '.[test]' numpy scipy
-    pytest
+    pytest -n 12
 
 The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
+
+`-n 12` runs 12 tests at a time (pytest-xdist), which takes a bit over a minute. Nearly all of their time is
+waiting, so a few cores are enough. One at a time, with just `pytest`, they take about 10 minutes.
 
 * `test_protocol.py` – encoder/decoder checked byte-for-byte against ViewSonic's published command list.
 * `test_serial.py` – the RS-232 path, as on the Pi that does everything: the driver, the bridge (with
