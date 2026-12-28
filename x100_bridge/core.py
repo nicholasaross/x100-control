@@ -59,6 +59,10 @@ BOOTING_MINUTE_SECONDS = 90.0
 
 OP_KINDS = ("power", "input", "volume", "volume_delta", "mute", "key", "restart")
 
+# What the bridge keeps in state_dir, for one restarted in the middle of something: its timers (_keep_timers), and
+# the backstop's note (_note).
+TIMERS_FILE, NOTE_FILE = "timers.json", "backstop.json"
+
 STATE_WORDS = {PowerState.OFF: "in standby", PowerState.ON: "on", PowerState.WARMING: "starting up",
                PowerState.COOLING: "going off"}
 
@@ -189,8 +193,8 @@ class Config:
     # it stops, and doesn't again until the projector has next started. Asking still works. A plug that doesn't report
     # the switch within backstop_switch_seconds is given up on, and its "on" is sent again every
     # backstop_switch_seconds until its power is back, for up to backstop_power_back_seconds. What it's doing is noted
-    # in state_dir, so that a bridge restarted in the middle of it still leaves the booting projector alone (one that
-    # was only waiting is forgotten: nothing has been cut yet).
+    # in state_dir, so that a bridge restarted in the middle of it finishes it, and still leaves the booting projector
+    # alone (one that was only waiting is forgotten: nothing has been cut yet).
     plug_backstop: bool = False
     plug_control_user: str = ""
     plug_control_password: str = ""
@@ -200,6 +204,8 @@ class Config:
     backstop_switch_seconds: float = 10.0
     backstop_power_back_seconds: float = 180.0
     backstop_wait_seconds: float = 180.0
+    # Where the bridge keeps what one restarted in the middle of something has to know: its timers (the hold after a
+    # start, the quiet after a cut: timers.json), and the backstop's note. "" is nowhere: then it starts afresh.
     state_dir: str = ""
     warmup_seconds: float = 90.0
     cooldown_seconds: float = 5.0
@@ -396,6 +402,9 @@ class BridgeCore:
         self._lost_since: Optional[float] = None
         self._lost_said = False                 # logged that it isn't answering
         self._quiet_until = 0.0
+        self._keeping = False                   # its timers, in state_dir: see _keep_timers
+        self._kept: Optional[Dict[str, Any]] = None  # as last written
+        self._keep_failed = False
         # After a power cut its standby can answer just like on, for hours. So since a cut, or since the
         # bridge started (it can't know what happened before), until it's seen in standby or starting, a
         # reading that says "on" may be wrong. Holds what it's been doubted since, or "" once it can tell.
@@ -530,6 +539,7 @@ class BridgeCore:
                      "the projector draws (standby at %g W or less, on at %g W or more), and asking it nothing but "
                      "what a command needs", self.cfg.plug_standby_watts, self.cfg.plug_on_watts)
         self._doubt("the bridge started")
+        self._recall_timers()
         up = self._uptime() if self._uptime is not None else None
         if up is not None and up < self.cfg.power_up_quiet_seconds:
             self._quiet_for(self.cfg.power_up_quiet_seconds - up)
@@ -581,6 +591,7 @@ class BridgeCore:
             self.poll()
         if now >= self._next_summary:
             self._summarise()
+        self._keep_timers()
         if self._full_publish.is_set() or now >= self._next_heartbeat:
             self._full_publish.clear()
             self._publish_state(force=True)
@@ -1024,6 +1035,7 @@ class BridgeCore:
             self._plug_watch.sent("off", time.monotonic())
             self._set_power(PowerState.COOLING, "the bridge sent 'off'")
             self._sent_off, self._sent_on, self._started_at = time.monotonic(), None, None
+            self._keep_timers()
             return False
 
         if kind == "input":
@@ -1063,6 +1075,7 @@ class BridgeCore:
         self._sent_on, self._sent_off, self._start_confirmed = now, None, False
         self._doubt("")
         self._started_at, self._start_doubted = self._sent_on, False
+        self._keep_timers()  # at once: the check that it started takes 2 s
 
     def _check_not_cold(self, power: PowerState) -> None:
         """After a power cut, the X100-4K's standby can answer just like on (see _doubt_on): until a reading
@@ -1304,7 +1317,7 @@ class BridgeCore:
         return time.monotonic() < self._quiet_until
 
     def _quiet_for(self, seconds: float) -> None:
-        self._quiet_until = time.monotonic() + seconds
+        self._quiet_until = max(self._quiet_until, time.monotonic() + seconds)  # never less than is left already
         self._next_poll = self._quiet_until
 
     def _quiet_end(self) -> str:
@@ -1390,6 +1403,112 @@ class BridgeCore:
             self._note_cycle()
         elif not self._bs_state:
             self._bs_news = ""  # its power has been cut since the last restart: what came of it is old news
+
+    # ------------------------------------------------------------------ across a restart of the bridge
+    def _save(self, name: str, fields: Dict[str, Any]) -> None:
+        """Keep ``fields`` in a file in state_dir, whole or not at all. With none, the file goes."""
+        path = os.path.join(self.cfg.state_dir, name)
+        if not fields:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        os.makedirs(self.cfg.state_dir, exist_ok=True)
+        with open(path + ".tmp", "w") as fh:
+            json.dump(fields, fh)
+        os.replace(path + ".tmp", path)
+
+    def _keep_timers(self) -> None:
+        """What a bridge that started now would have to know, in a file in state_dir: the waits now running, and what
+        goes with them. The projector takes no notice of a bridge that restarts: an "off" too soon after a start hangs
+        it whoever sends it, and so does a question while it boots. Commands that are waiting aren't kept."""
+        if not self._keeping:
+            return  # there's nowhere to, or the bridge hasn't been started (x100-bridge --check)
+        now, power = time.monotonic(), self.state.power
+        keep: Dict[str, Any] = {}
+        if self._quiet():
+            keep["quiet_until"] = self._quiet_until
+        elif self._link_down() or self._plug_output is False or self._plug_unpowered:
+            keep["no_power"] = True
+        if self._start_held():
+            keep.update(started_at=self._started_at, start_doubted=self._start_doubted, sent_on=self._sent_on,
+                        start_confirmed=self._start_confirmed, came_on_at=self._came_on_at)
+        if self._in_cooldown():
+            keep["sent_off"] = self._sent_off
+        for name, at in (("plug_start_at", self._plug_start_at), ("plug_off_at", self._plug_off_at)):
+            if at is not None and now - at < self.cfg.start_hold_seconds:
+                keep[name] = at  # the backstop's rules go by these: see _bs_refusal
+        if self._plug_switch_ons is not None:
+            keep["plug_switch_ons"] = self._plug_switch_ons
+        if power in (PowerState.OFF, PowerState.COOLING) or self._start_held():
+            keep["power"] = power.value  # found on after standby, it has been started meanwhile: the hold is due
+        if keep == self._kept:
+            return
+        self._kept = keep  # if it can't be written, it's tried again when it next changes
+        try:
+            self._save(TIMERS_FILE, dict(keep, saved_at=now) if keep else {})
+        except OSError as exc:
+            if not self._keep_failed:
+                self._keep_failed = True
+                log.warning("can't keep its timers in %s (%s): a bridge restarted soon after the projector has started, "
+                            "or its power has come back, won't know of it", self.cfg.state_dir, exc)
+
+    def _recall_timers(self) -> None:
+        """At start-up: carry on with the waits that were running when the bridge stopped (see _keep_timers)."""
+        if not self.cfg.state_dir or self.cfg.one_way:
+            return
+        self._keeping = True
+        path = os.path.join(self.cfg.state_dir, TIMERS_FILE)
+        if not os.path.exists(path):
+            return
+        now = time.monotonic()
+        try:
+            with open(path) as fh:
+                kept = json.load(fh)
+            saved_at, power = float(kept["saved_at"]), PowerState(kept.get("power", PowerState.UNKNOWN.value))
+            # The clock starts again with this computer. Then only the time before it stopped, and since it started,
+            # is known to have passed, so a wait can only come out longer than it need be.
+            shift = saved_at if saved_at > now else 0.0
+            times = {name: float(kept[name]) - shift for name in (
+                "quiet_until", "started_at", "sent_on", "came_on_at", "sent_off", "plug_start_at", "plug_off_at")
+                if kept.get(name) is not None}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.warning("ignoring the bridge's timers in %s, which can't be read (%s)", path, exc)
+            return
+
+        def since(name: str, limit: float) -> Optional[float]:
+            at = times.get(name)
+            return min(at, now) if at is not None and now - at < limit else None
+
+        said, hold = [], self.cfg.start_hold_seconds
+        left = min(times.get("quiet_until", 0.0) - now, self.cfg.power_up_quiet_seconds)
+        if left > 0:
+            self._quiet_for(left)
+            self._doubt("a power cut")
+            said.append(f"the projector's power had just come back, so it's being left alone until {self._quiet_end()}")
+        elif kept.get("no_power"):
+            self._lost_since = now
+            said.append("the projector had no power, or wasn't answering, so until it does it's asked only about that")
+        self._started_at = since("started_at", hold)
+        if self._started_at is not None:
+            self._power_query_lies = True  # it was found to: there's no hold for any other
+            self._sent_on, self._start_doubted = since("sent_on", hold), bool(kept.get("start_doubted"))
+            self._start_confirmed = bool(kept.get("start_confirmed"))
+            said.append(f"the projector started {now - self._started_at:.0f} s ago, so power commands wait until "
+                        f"{self._stamp(self._started_at + hold)}")
+        self._sent_off = since("sent_off", self.cfg.cooldown_seconds)
+        if self._sent_off is not None:
+            self._power_query_lies = True
+        elif power == PowerState.COOLING:
+            power = PowerState.OFF
+        self._plug_start_at, self._plug_off_at = since("plug_start_at", hold), since("plug_off_at", hold)
+        if isinstance(kept.get("plug_switch_ons"), int):
+            self._plug_switch_ons = kept["plug_switch_ons"]
+        if power in (PowerState.OFF, PowerState.COOLING) or (power != PowerState.UNKNOWN and self._start_held()):
+            self._set_power(power, "as the bridge left it")
+            self._full_reading_due = True  # it may have changed since
+            self._came_on_at = since("came_on_at", hold)
+        if said:
+            log.info("carrying on from before the bridge restarted: %s", "; ".join(said))
 
     # ------------------------------------------------------------------ for the log
     def _stamp(self, mono: float) -> str:
@@ -1534,7 +1653,8 @@ class BridgeCore:
         if switch_ons is not None:
             self._plug_switch_ons = switch_ons
         same_count = counted is not None and switch_ons is not None and switch_ons <= counted
-        unseen_cycle = was is True and output and counted is not None and switch_ons is not None and \
+        # Its first reading since the bridge started counts too: the count was kept (see _keep_timers).
+        unseen_cycle = was is not False and output and counted is not None and switch_ons is not None and \
             switch_ons > counted
         if watts is not None:
             self._plug_watts = watts if output else 0.0
@@ -1906,36 +2026,25 @@ class BridgeCore:
         self._fast_poll()
         self._publish_state()
 
-    def _note_path(self) -> str:
-        return os.path.join(self.cfg.state_dir, "backstop.json") if self.cfg.state_dir else ""
-
     def _note_cycle(self) -> None:
         self._note(cut_at=self._bs_cut_at, back_at=self._bs_back_at, then_on=self._bs_then_on, found=self._bs_found)
 
     def _note(self, **fields: Any) -> None:
         """What the backstop is doing, in a file in state_dir, for a bridge restarted in the middle of it (see
         _resume_backstop). With nothing given, it's over: the file goes."""
-        path = self._note_path()
-        if not path:
+        if not self.cfg.state_dir:
             return
         try:
-            if not fields:
-                if os.path.exists(path):
-                    os.remove(path)
-                return
-            os.makedirs(self.cfg.state_dir, exist_ok=True)
-            with open(path + ".tmp", "w") as fh:
-                json.dump(fields, fh)
-            os.replace(path + ".tmp", path)
+            self._save(NOTE_FILE, fields)
         except OSError as exc:
             log.warning("backstop: can't keep its note in %s (%s): a bridge restarted in the middle of a restart won't "
-                        "know of it", path, exc)
+                        "know of it", self.cfg.state_dir, exc)
 
     def _resume_backstop(self) -> None:
         """At start-up: was a restart under way when the bridge stopped? Then its power may be off, or the projector
         booting: leave it alone, as after any cut, and finish the restart once the plug says how things stand."""
-        path = self._note_path()
-        if not path or not os.path.exists(path):
+        path = os.path.join(self.cfg.state_dir, NOTE_FILE)
+        if not self.cfg.state_dir or not os.path.exists(path):
             return
         try:
             with open(path) as fh:
@@ -1955,7 +2064,8 @@ class BridgeCore:
         self._bs_to("resume")
         self._doubt("a power cut")
         self._full_reading_due = True
-        self._quiet_for(max(self._quiet_until - time.monotonic(), self.cfg.power_up_quiet_seconds))
+        self._lost_since = None  # it's silent because the plug is off: the quiet covers it once it's back on
+        self._quiet_for(self.cfg.power_up_quiet_seconds)
         log.warning("backstop: the bridge was restarting the projector at the wall when it stopped (it switched the "
                     "plug off %s ago): leaving the projector alone until %s, and finishing the restart once the plug "
                     "says how things stand", self._span(ago), self._quiet_end())
