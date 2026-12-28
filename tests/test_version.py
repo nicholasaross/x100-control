@@ -87,6 +87,10 @@ def make_tree(root: Path) -> None:
         ".claude/worktrees/wt/README.md": "readme\n",
         "build/lib/x100/__init__.py": "",
         "models/hey_jarvis.onnx": "",
+        "greetings/hello.wav": "RIFF",
+        "greetings/greetings.csv": "filename,type,play_from\n",
+        "greetings/SOURCE.md": "where they came from\n",
+        "x100_listener/greetings.py": "",
         ".gitignore": "x100/_build.py\n",
     }
     for rel, text in files.items():
@@ -100,7 +104,7 @@ def test_only_the_release_is_released(tmp_path):
     make_tree(tmp_path)
     names = [p.as_posix() for p in mr.released_files(tmp_path)]
     assert names == [".gitignore", "README.md", "config/README.md", "deploy/bridge.env.example",
-                     "deploy/install.sh", "tests/test_a.py", "x100/__init__.py"]
+                     "deploy/install.sh", "tests/test_a.py", "x100/__init__.py", "x100_listener/greetings.py"]
 
 
 def test_the_build_id_tracks_every_change_but_not_the_stamp(tmp_path):
@@ -115,6 +119,7 @@ def test_the_build_id_tracks_every_change_but_not_the_stamp(tmp_path):
     (tmp_path / "bridge.env").write_text("LOCAL_API_TOKEN=other\n")  # nor do your settings
     (tmp_path / ".claude/settings.local.json").write_text('{"permissions": {"allow": ["Bash"]}}\n')  # nor Claude's
     (tmp_path / ".claude/worktrees/wt/README.md").write_text("readme.\n")
+    (tmp_path / "greetings/greetings.csv").write_text("filename,type,play_from\nhello.wav,greeting,05:00\n")
     assert build() == first
     (tmp_path / "README.md").write_text("readme.\n")
     second = build()

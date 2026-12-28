@@ -5,6 +5,8 @@ listener.env
 config/inputs.json
 models/
 clips/
+# voice clips from elsewhere, which may not be shareable: this repo is public
+greetings/
 # written by tools/make_release.py
 x100/_build.py
 *.zip
