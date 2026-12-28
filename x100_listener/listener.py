@@ -42,6 +42,7 @@ from .audio import FRAME_SECONDS, write_wav
 from .chimes import ChimePlayer
 from .client import Result
 from .commands import CommandSpotter, Phrase
+from .greetings import Greetings
 from .replies import reply_for
 from .wake import WakeDetector
 
@@ -122,7 +123,7 @@ class Listener:
                  chimes: ChimePlayer, settings: Optional[Settings] = None,
                  run: Callable[[Callable[[], None]], None] = run_in_thread,
                  on_event: Optional[Callable[[Event], None]] = None, clips: Optional[ClipSaver] = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, greetings: Optional[Greetings] = None):
         self.wake = wake
         self.spotter = spotter
         self.dispatch = dispatch
@@ -132,6 +133,7 @@ class Listener:
         self.on_event = on_event
         self.clips = clips
         self.clock = clock
+        self.greetings = greetings
         self.phase = Phase.IDLE
         self.frames_seen = 0
         self.last_score = 0.0
@@ -217,11 +219,15 @@ class Listener:
             except Exception as exc:  # a dispatcher bug must not kill the listener
                 log.exception("dispatch failed")
                 result = Result(False, "LISTENER_ERROR", str(exc))
-            reply = reply_for(result, phrase.ops)
+            reply, says = reply_for(result, phrase.ops), ""
+            if reply == "ok" and self.greetings is not None:  # done, there and then: a hello or a goodbye
+                greeting = self.greetings.pick(phrase.ops)
+                if greeting is not None:
+                    reply, says = greeting.name, greeting.says
             sound_for = getattr(self.chimes, "sound_for", None)  # a remote speaker may not say
             self._emit("result", t, phrase=phrase.text.lower(), ok=result.ok, outcome=result.describe(),
                        bridge_ms=round(result.seconds * 1000), total_ms=round((self.clock() - heard_at) * 1000),
-                       reply=reply, sound=sound_for(reply) if sound_for is not None else "")
+                       reply=reply, says=says, sound=sound_for(reply) if sound_for is not None else "")
             self.chimes.play(reply)
 
         self.run(job)

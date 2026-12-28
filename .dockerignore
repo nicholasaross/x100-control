@@ -4,6 +4,7 @@ listener.env
 config/
 models/
 clips/
+greetings/
 tests/
 alexa/
 .git/

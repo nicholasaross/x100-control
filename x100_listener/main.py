@@ -34,10 +34,11 @@ from x100 import BUILD, version_line
 from x100.envfile import load_env_file
 
 from .audio import FRAME_SECONDS, MicError, MicSource, WavSource, list_devices, rescan_devices, resolve_device
-from .chimes import NullChimes, SoundDeviceChimes
+from .chimes import PLAY_RATE, NullChimes, SoundDeviceChimes
 from .client import BridgeClient, Result
 from .commands import Phrase, SherpaKeywordSpotter, build_phrases
 from .config import ListenerConfig
+from .greetings import ANY_TIME_CHANCE, Greetings
 from .listener import ClipSaver, Event, Listener, Phase, Settings
 from .models import ModelError, ModelPaths, download, verify
 from .replies import LINES, load_clips, make_replies
@@ -69,7 +70,12 @@ def load_engines(cfg: ListenerConfig):
     return wake, spotter
 
 
-def make_chimes(cfg: ListenerConfig):
+def greetings_for(cfg: ListenerConfig) -> Optional[Greetings]:
+    """The greetings, unless it's to be beeps only."""
+    return Greetings(ModelPaths(cfg.models_dir).greetings_dir) if cfg.replies == "voice" else None
+
+
+def make_chimes(cfg: ListenerConfig, greetings: Optional[Greetings] = None):
     if not cfg.chimes:
         return NullChimes()
     spec = cfg.chime_device or cfg.mic_device
@@ -87,7 +93,16 @@ def make_chimes(cfg: ListenerConfig):
         return NullChimes()
     if cfg.replies == "voice":
         # Speech peaking where a chime does sounds quieter, so twice as high: CHIME_VOLUME sets both.
-        player.use_clips(load_clips(ModelPaths(cfg.models_dir), player.rate, peak=min(1.0, 2 * cfg.chime_volume)))
+        peak = min(1.0, 2 * cfg.chime_volume)
+        clips = load_clips(ModelPaths(cfg.models_dir), player.rate, peak=peak)
+        if greetings is not None:
+            hellos = greetings.load(player.rate, peak=peak)
+            clips.update(hellos)
+            for problem in greetings.problems:
+                log.warning("greetings: %s", problem)
+            log.info("greetings: %s in %s%s", len(hellos) or "none", os.path.abspath(greetings.folder),
+                     "" if hellos else ", so two rising notes for on and off")
+        player.use_clips(clips)
         lacking = missing_replies(ModelPaths(cfg.models_dir))
         if lacking:
             log.warning("no spoken reply yet for %s, so chimes instead: run `x100-listener --make-replies`",
@@ -98,11 +113,13 @@ def make_chimes(cfg: ListenerConfig):
 
 
 def play_replies(cfg: ListenerConfig) -> int:
-    """Each spoken reply in turn, through the chime speaker, to hear how they sound and how loud."""
+    """Each spoken reply in turn, then each greeting, through the chime speaker: how they sound, and how loud."""
     if cfg.replies != "voice":
         print("REPLIES=chimes: the spoken replies are off")
-    chimes = make_chimes(cfg)
-    for kind, line in LINES.items():
+    greetings = greetings_for(cfg)
+    chimes = make_chimes(cfg, greetings)
+    hellos = {g.name: g.says for g in greetings.all} if greetings is not None else {}
+    for kind, line in {**LINES, **hellos}.items():
         print(f"{kind}: {line}")
         chimes.play(kind)
         time.sleep(0.1)
@@ -116,10 +133,12 @@ def dry_run(phrase: Phrase) -> Result:
     return Result(True, "DRY_RUN", f"would send {phrase.describe()}")
 
 
-def reply_said(reply: str, sound: str) -> str:
-    """What the listener played in answer, for its log."""
+def reply_said(reply: str, sound: str, says: str = "") -> str:
+    """What the listener played in answer, for its log. ``says``: what a greeting means."""
     if sound == "spoken" and reply in LINES:
         return f'said "{LINES[reply]}"'
+    if sound == "spoken":
+        return f'said "{says}" ({reply})'
     if sound.startswith("nothing"):
         return f"played {sound}"
     if sound:
@@ -139,7 +158,7 @@ def describe(event: Event) -> str:
             return "  (dry run: nothing sent to the bridge)"
         text = f"  bridge: {d['outcome']}, {d['bridge_ms']} ms from hearing the command to the bridge's answer"
         if d.get("reply"):
-            text += "; " + reply_said(d["reply"], d.get("sound", ""))
+            text += "; " + reply_said(d["reply"], d.get("sound", ""), d.get("says", ""))
         return text
     if event.kind == "timeout":
         return f"no command within {d['waited']:.1f} s of the wake word"
@@ -240,10 +259,11 @@ def run_service(cfg: ListenerConfig) -> int:
         log.info("bridge at %s is answering", cfg.bridge_url)
     except Exception as exc:  # keep going: the bridge may come up later
         log.warning("bridge at %s isn't answering yet (%s); commands will fail until it does", cfg.bridge_url, exc)
-    chimes = make_chimes(cfg)
+    greetings = greetings_for(cfg)
+    chimes = make_chimes(cfg, greetings)
     clips = ClipSaver(cfg.save_clips_dir) if cfg.save_clips_dir else None
     listener = Listener(wake, spotter, lambda p: client.command(p.ops), chimes, settings_from(cfg),
-                        on_event=log_event, clips=clips)
+                        on_event=log_event, clips=clips, greetings=greetings)
     log.info("listening for \"hey jarvis\" (threshold %.2f), then a command for %.1f s", cfg.wake_threshold,
              cfg.command_window)
     meter = Meter()
@@ -333,10 +353,11 @@ def speed_report(took: Dict[str, List[float]], loaded: float, cfg: ListenerConfi
 def run_test_mic(cfg: ListenerConfig, seconds: Optional[float]) -> int:
     wake, spotter = load_engines(cfg)
     mic = MicSource(cfg.mic_device, cfg.mic_channel, cfg.mic_rate)
-    chimes = make_chimes(cfg)
+    greetings = greetings_for(cfg)
+    chimes = make_chimes(cfg, greetings)
     lines: List[str] = []
     listener = Listener(wake, spotter, dry_run, chimes, settings_from(cfg), run=lambda job: job(),
-                        on_event=lambda e: lines.append(f"{e.t:7.2f} s  {describe(e)}"))
+                        on_event=lambda e: lines.append(f"{e.t:7.2f} s  {describe(e)}"), greetings=greetings)
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: (stop.set(), mic.close()))
     meter = Meter()
@@ -409,6 +430,23 @@ def check_power() -> Optional[str]:
     return "ok"
 
 
+def check_greetings(greetings: Optional[Greetings], bad: Callable[[str], None]) -> None:
+    if greetings is None:
+        return
+    clips = greetings.load(PLAY_RATE, peak=1.0)
+    print(f"Greetings: {len(clips) or 'none'} in {os.path.abspath(greetings.folder)}")
+    for problem in greetings.problems:
+        bad(problem)
+    if not clips:
+        print("  so two rising notes for on and off")
+        return
+    print(f"  now, at {greetings.clock():%H:%M} by this machine's clock:")
+    for asked in ("ON", "OFF"):
+        timed, instead = greetings.for_now(asked), greetings.for_any_time(asked)
+        print(f"  {asked.lower():>5}: {timed.says if timed else 'two rising notes'}" +
+              (f", or {ANY_TIME_CHANCE:.0%} of the time {' or '.join(g.says for g in instead)}" if instead else ""))
+
+
 def run_check(cfg: ListenerConfig) -> int:
     ok = True
 
@@ -446,6 +484,7 @@ def run_check(cfg: ListenerConfig) -> int:
             bad("no clip yet for " + ", ".join(lacking) + " -- run --make-replies (chimes play meanwhile)")
     else:
         print("Spoken replies: off (REPLIES=chimes)")
+    check_greetings(greetings_for(cfg), bad)
 
     print("Microphone")
     try:
@@ -514,7 +553,8 @@ def main(argv=None) -> int:
     mode.add_argument("--download-models", action="store_true", help="download and verify the model files")
     mode.add_argument("--make-replies", action="store_true",
                       help="make the spoken replies' clips (fetching their voice first, once)")
-    mode.add_argument("--play-replies", action="store_true", help="play each spoken reply through the speaker")
+    mode.add_argument("--play-replies", action="store_true",
+                      help="play each spoken reply, and each greeting, through the speaker")
     ap.add_argument("--seconds", type=float, help="with --test-mic or --wav: stop after this long")
     ap.add_argument("--force", action="store_true",
                     help="with --download-models: fetch again even if present; with --make-replies: make them all again")

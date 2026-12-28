@@ -18,7 +18,7 @@ changing anything.
 - Nick logs in as `x100-controller`; the services run as `x100`.
 - `deploy/install.sh` puts the code in `/opt/x100-control`, with a Python 3.11 venv in `.venv`.
 - Settings live in `/opt/x100-control/bridge.env` and `listener.env`. They hold the API token, so
-  they never go in the repo, and neither do certs/, models/, clips/ or config/inputs.json.
+  they never go in the repo, and neither do certs/, models/, clips/, greetings/ or config/inputs.json.
 - Logs: `journalctl -u x100-bridge -u x100-listener -f` on the Pi. Every reading from the plug is in
   `journalctl -u x100-plug-recorder` (below).
   - Since 18 October they survive reboots, through `/etc/systemd/journald.conf.d/50-persistent.conf`
@@ -96,6 +96,7 @@ changing anything.
   - `listener.py`: a pure state machine.
   - `wake.py`, `commands.py`: the engines.
   - `audio.py`, `chimes.py`, `client.py`.
+  - `replies.py`: the spoken replies. `greetings.py`: the hello and goodbye, from Nick's own clips.
   - `models.py`: model downloads and checksums.
 - `deploy/`: `install.sh`, systemd units and `*.env.example`. `x100-wifi-watch.sh`, which the service of
   that name runs. Also the plug's setup, run by hand:
@@ -436,6 +437,23 @@ the wall.
     of the wakes with a command needed 7 dB or less, and half of the others 28 dB or more. At 10 dB or less
     were 33 of the 46 with a command, and 70 of the 1,331 without. So if it misses Nick, try a lower
     threshold for loud wakes only: for all of them, it would bring many more false ones.
+- **Greetings (`greetings.py`) stand in for the two rising notes:** a hello for "projector on" and a goodbye for
+  "projector off", in Japanese, by the time of day. Agreed with Nick on 28 December 2026.
+  - Only for a plain "ok" to a power command: done, there and then (or nothing to do, as it's on already). An "off"
+    that waits still gets "Righto…", and no goodbye when it goes out, as the listener isn't told.
+  - `greetings/` in Nick's checkout holds the clips, `SOURCE.md` (where they came from, and their terms) and
+    `greetings.csv` (when each plays). **Git ignores the folder,** as this repo is public and the clips may not be
+    shareable. So the times are only there and on the Pi, and a change to them has no history: keep it small, and
+    tell him.
+  - "Thank you very much" is for `any` time: 33% of the time it plays in place of either (`ANY_TIME_CHANCE`), as he
+    asked.
+  - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
+    there apart from the zip (Releasing to the Pi, below). The listener reads them as it starts.
+  - They're made equally loud, with the highest peak among them where the spoken replies' is. At matching peaks they
+    differed by up to 5 dB. The gruff voice's own loudness was only estimated, with the same effect on the Mac's
+    voices, as the Pi was off the network: from 1 dB quieter to 3 dB louder than these.
+  - A greeting without its clip plays the rising notes (`chime_for`), and the log says why as it starts
+    (`greetings: …`). Any other name it doesn't know plays the falling notes.
 - **Everything is played at 48 kHz** (`play_rate` in `chimes.py`), not at the speaker's default rate.
   Until this fix (27 December), the voice and the chimes played three times too fast on the Jabra, and as
   much too high.
@@ -505,6 +523,8 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
     service logs show it.
   - Build from a clean, committed tree.
   - Once Nick installs a build, tag its commit `build-<id>`.
+  - It takes what's in the folder on disk, whether git has it or not, so anything private there has to be in its
+    `SKIP_DIRS` or the like, as `greetings/` is.
 - **Install,** from the repo folder on Nick's Mac:
 
       scp ../x100-control.zip x100-controller@x100-pi.local:
@@ -526,6 +546,10 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
   Terminal panel, as `ssh -t x100-controller@x100-pi.local 'rm -rf x100-control && unzip -q
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
+- **The greetings go separately,** the first time and whenever a clip or a time changes. `scp -r greetings
+  x100-controller@x100-pi.local:`, then in a tab of Nick's Terminal panel, for his password, the `sudo rsync` command
+  in README.md (Greetings). It lets the `x100` user read them (on the Mac, only Nick can), and restarts just the
+  listener. Its log should then say `greetings: 7 in /opt/x100-control/models/greetings`.
 - **Tags so far:** `build-94bd0861`, `build-e776ca5b`, `build-df034892`, `build-91c5549f`,
   `build-bbc37ab4`, `build-2d0dd24e`, `build-3dc308bf`, `build-6242a37a`, `build-a9e3a9ea`,
   `build-3c55fa0d`, `build-8f216d82`, and `build-96c840f8`, the build installed since 09:04 on 27 December.
@@ -555,8 +579,11 @@ on 3.11 alone, and write code for it. tests/README.md has the details, including
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-27)
+## Open items (as of 2026-12-28)
 
+- **The greetings aren't on the Pi yet,** and nobody has heard them on the Jabra. They need a build with
+  `greetings.py`, and then the clips (Releasing to the Pi, above). Then Nick is to say whether they're as loud as the
+  gruff voice.
 - **The standby hangs are far rarer now the bridge asks nothing in standby, but they haven't stopped:**
   2 since 5 December (its quirks, above). The hang test ran from 18 October to 5 December, and is closed.
   - None in the 20 standby periods from 09:00 on 17 December to 27 December.

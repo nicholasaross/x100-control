@@ -10,6 +10,7 @@
 With spoken replies (replies.py), the player is also asked for those by name ("plug_off", say). It
 plays the clip, or if there isn't one, the chime it stands in for: "queued" for the "queued_..."
 replies and the restarts that are under way or promised (QUEUED_REPLIES), and "fail" for the rest.
+A greeting (greetings.py) is asked for by its file's name, and stands in for "ok".
 
 ``listener.py`` only needs the ``ChimePlayer`` interface, so a remote speaker
 (an ESP32 board, say) can play them instead.
@@ -47,6 +48,8 @@ def chime_for(kind: str) -> str:
     """The chime a spoken reply stands in for, when it has no clip."""
     if kind in CHIMES:
         return kind
+    if kind.lower().endswith(".wav"):  # a greeting: the command worked, so not the falling notes
+        return "ok"
     return "queued" if kind.startswith("queued") or kind in QUEUED_REPLIES else "fail"
 
 

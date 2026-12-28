@@ -16,7 +16,7 @@
 #   /opt/x100-control/bridge.env    bridge settings: X100_SERIAL (or X100_HOST), LOCAL_API_*
 #   /opt/x100-control/listener.env  listener settings: BRIDGE_URL, BRIDGE_TOKEN, MIC_DEVICE, ...
 #   /opt/x100-control/config        inputs learnt with `x100ctl learn-inputs` (owned by x100)
-#   /opt/x100-control/models        wake-word and command models, and the spoken replies (owned by x100)
+#   /opt/x100-control/models        wake-word and command models, spoken replies and greetings (owned by x100)
 set -euo pipefail
 
 PREFIX=/opt/x100-control

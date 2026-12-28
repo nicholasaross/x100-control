@@ -6,8 +6,8 @@ roughened up. The clips go in models/replies/, each named after a hash of everyt
 changed line, voice or effect gets a fresh clip. A reply with no clip falls back to its chime (chimes.py),
 as all of them do with REPLIES=chimes.
 
-"ok" keeps its two rising notes, and "unclear" its low note: they're heard most, and films set the low
-note off now and then.
+"ok" keeps its two rising notes, unless there's a greeting to play (greetings.py), and "unclear" its low note:
+they're heard most, and films set the low note off now and then.
 """
 
 from __future__ import annotations
@@ -77,6 +77,11 @@ PEAK = 0.9
 Synth = Callable[[str, float], Tuple[int, np.ndarray]]  # (text, speed) -> (sample rate, audio)
 
 
+def power_asked(ops: Sequence[Dict[str, Any]]) -> str:
+    """"ON" or "OFF", or "" for a command that's neither."""
+    return next((str(o.get("value")).upper() for o in ops if o.get("op") == "power"), "")
+
+
 def reply_for(result: Result, ops: Sequence[Dict[str, Any]]) -> str:
     """What to play for the bridge's answer: a chime's name ("ok"), or a spoken reply's. The bridge's own word
     for it comes first, whether it's ok or not: "restarting", say, for an "on" that found it hung."""
@@ -85,8 +90,7 @@ def reply_for(result: Result, ops: Sequence[Dict[str, Any]]) -> str:
     if result.ok:
         if not result.deferred:
             return "ok"
-        power = next((str(o.get("value")).upper() for o in ops if o.get("op") == "power"), "")
-        return {"OFF": "queued_off", "ON": "queued_on"}.get(power, "queued")
+        return {"OFF": "queued_off", "ON": "queued_on"}.get(power_asked(ops), "queued")
     if result.code == "BRIDGE_UNREACHABLE":
         return "bridge_down"
     if result.code == "ENDPOINT_UNREACHABLE":
@@ -166,26 +170,35 @@ def make_replies(paths: ModelPaths, synth: Optional[Synth] = None, force: bool =
 
 def load_clips(paths: ModelPaths, rate: int, peak: float) -> Dict[str, np.ndarray]:
     """The clips there are, at the speaker's sample rate, peaking at ``peak``."""
-    from math import gcd
-
-    from scipy.signal import resample_poly
-
     clips: Dict[str, np.ndarray] = {}
     for kind in LINES:
         path = clip_path(paths, kind)
         if not os.path.isfile(path):
             continue
         try:
-            clip_rate, audio = _read_wav(path)
+            audio = read_clip(path, rate)
         except (OSError, wave.Error, ValueError) as exc:
             log.warning("can't read the spoken reply %s: %s", path, exc)
             continue
-        if clip_rate != rate:
-            g = gcd(rate, clip_rate)
-            audio = resample_poly(audio, rate // g, clip_rate // g)
         top = float(np.max(np.abs(audio))) or 1.0
         clips[kind] = (audio / top * peak).astype(np.float32)
     return clips
+
+
+def read_clip(path: str, rate: int) -> np.ndarray:
+    """A 16-bit mono WAV file, at this sample rate."""
+    from math import gcd
+
+    from scipy.signal import resample_poly
+
+    try:
+        clip_rate, audio = _read_wav(path)
+    except EOFError:  # an empty file: a copy that was cut off, say
+        raise ValueError("it's cut short") from None
+    if clip_rate != rate:
+        g = gcd(rate, clip_rate)
+        audio = resample_poly(audio, rate // g, clip_rate // g)
+    return audio
 
 
 def _write_wav(path: str, rate: int, audio: np.ndarray) -> None:
