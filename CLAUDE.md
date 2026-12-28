@@ -107,19 +107,19 @@ If it hangs, `docs/x100-4k.md` says how to recover it, and what to read first.
 
 The code runs on Python 3.11 only, as the Pi does. Nick decided on 7 November 2026 to stay there for the
 foreseeable future, so test on 3.11 alone, and write code for it. The listener needs it, as tflite-runtime has
-no Pi builds for anything newer. tests/README.md has the details, including the real-speech tests.
+no Pi builds for anything newer.
 
-    uv venv -p 3.11 .venv311                     # the Pi's Python; uv downloads it if needed
-    uv pip install -p .venv311/bin/python -e '.[test]' numpy scipy
-    .venv311/bin/python -m pytest -q
-    ruff check --select E4,E7,E9,F .                       # clean
-    shellcheck deploy/install.sh tools/check-pi-wheels.sh  # clean
+    .venv311/bin/python -m pytest -q -n 12                # about a minute and a half
+    ruff check --select E4,E7,E9,F .                      # clean
+    shellcheck deploy/*.sh tools/*.sh alexa/infra/*.sh    # clean
+
+GitHub runs the same on each pull request. tests/README.md says how to set up `.venv311`, and what the skipped
+tests need: the Alexa schema ones, and the real-speech ones.
 
 - **pip refuses other Pythons, but uv doesn't:** it ignores the upper bound in `requires-python`. install.sh asks
   uv for 3.11 by name, and here `.python-version` makes it uv's default.
 - **Two exceptions run elsewhere:** `tools/make_release.py` runs under the Mac's own `python3` (3.13 now), using
   only the standard library. And the unused Alexa Lambda (`alexa/infra/template.yaml`) runs on AWS's Python 3.13.
-- The Alexa schema tests and the real-speech tests skip until they're set up, as tests/README.md describes.
 
 ## Releasing to the Pi
 
