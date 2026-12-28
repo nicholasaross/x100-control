@@ -41,8 +41,16 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 from x100 import __version__
 from x100.inputs import InputMap
 from x100.pjlink import PJLink, PJLinkError
-from x100.projector import FunctionDisabled, NotSupported, PowerReading, Projector, ProjectorError, Unreachable
-from x100.protocol import VOLUME_MAX, PowerState
+from x100.projector import (
+    FunctionDisabled,
+    NotSupported,
+    PowerReading,
+    Projector,
+    ProjectorError,
+    UnexpectedReply,
+    Unreachable,
+)
+from x100.protocol import POWER_FROM_VALUE, VOLUME_MAX, PowerState
 from x100.transport import TcpTransport
 
 from .plugwatch import PlugEvent, PlugWatch
@@ -214,6 +222,7 @@ class Config:
     power_up_quiet_seconds: float = 300.0
     outage_probe_seconds: float = 30.0
     start_check_seconds: float = 2.0   # after "on", when to check it started (it stops answering volume)
+    off_check_seconds: float = 4.0     # after an "off" it didn't answer, how long its draw has to show it went off
     volume_step_delay: float = 0.05
     pending_check_interval: float = 1.0
     summary_seconds: float = 86400.0          # how often to log what was asked and missed, and for how long
@@ -396,6 +405,7 @@ class BridgeCore:
         self._seen = PowerState.UNKNOWN         # the latest reading, before _settle_power's adjustments
         self._last_reading: Optional[PowerReading] = None  # what it answered, for the log
         self._start_confirmed = False           # our last "on" was seen to start it
+        self._on_answered = True                # ...and acknowledged
         self._came_on_at: Optional[float] = None  # when the bridge last took it as on, however it got there
         # The link: it stopped answering (power queries only, now and then), or it has just started
         # answering again and may be booting (silence).
@@ -906,13 +916,22 @@ class BridgeCore:
         in standby. Starting from standby, it stops answering about its volume at once, so a couple of
         seconds tell. If it hasn't, say so, but don't send another "on": that can hang it. Unless the
         backstop takes the hang on (see _hang_answer): then False, and it will restart it at the wall."""
-        time.sleep(self.cfg.start_check_seconds)
+        left = self.cfg.start_check_seconds - (time.monotonic() - (self._sent_on or 0.0))
+        if left > 0:  # waiting for an answer to the "on" that never came can have taken as long
+            time.sleep(left)
         if not self.proj.answers_volume():
             self._start_confirmed = True
+            self._doubt("")
             self._bs_started()
             self._period_ended("the bridge's 'on': it started")
             return True
         self._serial_said()
+        if not self._on_answered:
+            # That's no hang, when it does acknowledge the "on". So nothing for the backstop, and it may be asked again.
+            self._set_power(PowerState.OFF, "it didn't answer 'on', and hasn't started")
+            self._sent_on = self._started_at = None
+            raise BridgeError("NOT_IN_OPERATION", "the projector didn't answer 'on', and hasn't started: the command "
+                              "was lost on its way, most likely. Ask again")
         self._count("hangs")
         log.warning("the projector acknowledged power on but hasn't started%s", self._since_off_text())
         self._period_ended("the bridge's 'on': it was acknowledged, but the projector didn't start")
@@ -1031,10 +1050,13 @@ class BridgeCore:
             if power == PowerState.WARMING or self._settling() or self._start_held():
                 return self._defer(op, PowerState.ON, cmd_id)
             self.pending.clear()  # nothing queued should run after we turn off
-            self.proj.power_off()
-            self._plug_watch.sent("off", time.monotonic())
+            sent_at, answered = self._send_power("off")
+            if not answered and not self._went_off(sent_at):
+                raise BridgeError("NOT_IN_OPERATION", "the projector didn't answer 'off', and it's still on: the "
+                                  "command was lost on its way, most likely. Ask again")
+            self._plug_watch.sent("off", sent_at)
             self._set_power(PowerState.COOLING, "the bridge sent 'off'")
-            self._sent_off, self._sent_on, self._started_at = time.monotonic(), None, None
+            self._sent_off, self._sent_on, self._started_at = sent_at, None, None
             self._keep_timers()
             return False
 
@@ -1066,16 +1088,56 @@ class BridgeCore:
         raise BridgeError("INVALID_DIRECTIVE", f"unknown op {kind!r}")
 
     def _send_on(self) -> None:
-        self.proj.power_on()
-        now = time.monotonic()
-        self._plug_watch.sent("on", now)
+        sent_at, self._on_answered = self._send_power("on")
+        self._plug_watch.sent("on", sent_at)
         self._set_power(PowerState.WARMING, "the bridge sent 'on'")
         if not self._power_query_lies:  # nothing more to learn: a projector that says what it's doing
             self._period_ended("the bridge's 'on'")
-        self._sent_on, self._sent_off, self._start_confirmed = now, None, False
-        self._doubt("")
-        self._started_at, self._start_doubted = self._sent_on, False
+        self._sent_on, self._sent_off, self._start_confirmed = sent_at, None, False
+        self._started_at, self._start_doubted = sent_at, False
         self._keep_timers()  # at once: the check that it started takes 2 s
+
+    def _send_power(self, value: str) -> Tuple[float, bool]:
+        """Sends "on" or "off", once, and says when it went out and whether it was answered. If it wasn't, the answer
+        was lost, or the command was, or the projector has no power. The power query tells the last from the others: it
+        answers that whatever it's doing. What it does next tells the first two apart (_confirm_start, _went_off)."""
+        before = self.proj.sent_at
+        try:
+            (self.proj.power_on if value == "on" else self.proj.power_off)()
+            return self.proj.sent_at, True
+        except (Unreachable, UnexpectedReply) as exc:
+            sent_at = self.proj.sent_at
+            if sent_at == before:
+                raise  # it never went out: the link is down
+            lost = exc
+        try:
+            now = POWER_FROM_VALUE.get(self.proj.power_probe(timeout=self.cfg.power_check_wait))
+        except Unreachable:
+            raise  # no power, perhaps: then only the power query, until it's back (_link_failed)
+        except ProjectorError:
+            now = None  # an answer, all the same
+        log.warning("no answer to '%s', but the projector answers its power query, so its power is on: going by what it "
+                    "does now, not sending '%s' again (%s)", value, value, lost)
+        if self._power_query_lies:
+            return sent_at, False
+        if now not in ((PowerState.WARMING, PowerState.ON) if value == "on" else (PowerState.COOLING, PowerState.OFF)):
+            raise BridgeError("NOT_IN_OPERATION", f"the projector didn't answer '{value}', and hasn't done it: the "
+                              "command was lost on its way, most likely. Ask again")
+        return sent_at, True
+
+    def _went_off(self, sent_at: float) -> bool:
+        """After an "off" it didn't answer: whether it's going off all the same. Its draw falls within a second or two,
+        and its plug says so at once. Without the plug, it's asked about its input, once: it answers only while on."""
+        if not self._watch_watts():
+            return not self.proj.answers_input()
+        while True:
+            with self._plug_news.mutex:  # a look, no more: they're acted on afterwards, as after any "off"
+                news = [n for n in self._plug_news.queue if n[0] == "status" and n[-1] >= sent_at]
+            if any(not output or (watts is not None and watts < self.cfg.plug_on_watts) for _, output, watts, *_ in news):
+                return True
+            if time.monotonic() - sent_at >= self.cfg.off_check_seconds:
+                return False
+            time.sleep(0.1)
 
     def _check_not_cold(self, power: PowerState) -> None:
         """After a power cut, the X100-4K's standby can answer just like on (see _doubt_on): until a reading

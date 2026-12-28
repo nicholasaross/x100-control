@@ -18,6 +18,7 @@ from .transport import (
     TcpTransport,
     Transport,
     TransportError,
+    UnreadableReply,
 )
 
 log = logging.getLogger(__name__)
@@ -92,22 +93,30 @@ class Projector:
 
     @staticmethod
     def _failure(exc: Unreachable) -> str:
+        if isinstance(exc.__cause__, UnreadableReply):
+            return "unreadable reply"
         return "no reply" if isinstance(exc.__cause__, ReplyTimeout) else f"link error ({exc})"
+
+    @property
+    def sent_at(self) -> float:
+        """When the last command went out (time.monotonic). It hasn't moved if one couldn't be sent at all."""
+        return self.transport.sent_at
 
     # -- low level ------------------------------------------------------------
     def exchange(self, packet: bytes, expect_reply: bool = True, timeout: Optional[float] = None,
-                 retry: bool = True) -> Optional[Frame]:
+                 retry: bool = True, once: bool = False) -> Optional[Frame]:
         try:
-            return self.transport.transact(packet, expect_reply=expect_reply, timeout=timeout, retry=retry)
+            return self.transport.transact(packet, expect_reply=expect_reply, timeout=timeout, retry=retry, once=once)
         except ReplyTimeout as exc:
             raise Unreachable(f"{self.transport.describe()}: {exc}") from exc
         except TransportError as exc:
             raise Unreachable(str(exc)) from exc
 
-    def write(self, cmd: Write) -> None:
+    def write(self, cmd: Write, once: bool = False) -> None:
+        """``once``: it's never sent a second time for want of an answer (see Transport.transact)."""
         started = time.monotonic()
         try:
-            frame = self.exchange(cmd.encode(), expect_reply=not self.one_way)
+            frame = self.exchange(cmd.encode(), expect_reply=not self.one_way, once=once)
         except Unreachable as exc:
             self._note(cmd, self._failure(exc), started)
             raise
@@ -147,11 +156,13 @@ class Projector:
         self.transport.close()
 
     # -- power ----------------------------------------------------------------
+    # Each goes out only once. If its answer is lost, the X100-4K is starting, when a second "on" may hang it, or in
+    # standby, where it doesn't answer "off" at all.
     def power_on(self) -> None:
-        self.write(p.POWER_ON)
+        self.write(p.POWER_ON, once=True)
 
     def power_off(self) -> None:
-        self.write(p.POWER_OFF)
+        self.write(p.POWER_OFF, once=True)
 
     def power(self) -> PowerState:
         """The power query's own answer. On the X100-4K that's ON in standby too: see power_reading."""
@@ -207,8 +218,20 @@ class Projector:
         try:
             self.probe(p.VOLUME_STATUS)
             return True
-        except (Unreachable, FunctionDisabled):
+        except Unreachable as exc:
+            return isinstance(exc.__cause__, UnreadableReply)  # that's an answer too
+        except FunctionDisabled:
             return False
+
+    def answers_input(self) -> bool:
+        """Whether it answers about its input at once. The X100-4K does only while it's on."""
+        try:
+            self.probe(p.SOURCE_STATUS)
+            return True
+        except Unreachable as exc:
+            return isinstance(exc.__cause__, UnreadableReply)
+        except FunctionDisabled:
+            return True  # running, just without an input: see power_reading
 
     # -- input ----------------------------------------------------------------
     def select_source(self, code: int) -> None:

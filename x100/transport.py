@@ -32,11 +32,17 @@ class ReplyTimeout(TransportError):
     """Connected, but no complete reply arrived in time."""
 
 
+class UnreadableReply(ReplyTimeout):
+    """A whole reply arrived, but its checksum is wrong: a bit was lost on the way, say."""
+
+
 class Transport:
     """Serialises request/response exchanges and handles framing.
 
     Subclasses provide ``_open``, ``_close``, ``_send``, ``_recv`` and ``_drain``.
     """
+
+    sessions = False  # the projector may have dropped the link while it was idle, without telling us
 
     def __init__(self, timeout: float = 2.0, min_gap: float = 0.1):
         self.timeout = timeout
@@ -91,14 +97,18 @@ class Transport:
                 raise
 
     def transact(self, packet: bytes, expect_reply: bool = True, timeout: Optional[float] = None,
-                 retry: bool = True) -> Optional[Frame]:
+                 retry: bool = True, once: bool = False) -> Optional[Frame]:
         """Send one packet and (optionally) wait for one reply frame.
 
         Retries once on a fresh connection if the link dropped (projectors
         commonly close idle TCP sessions). ``retry=False`` is for probes, where
-        silence is an answer: no retry, and the link stays open.
+        silence is an answer: no retry, and the link stays open. ``once`` is for
+        a command that mustn't arrive twice: it's retried only if it can't have
+        gone out (``sent_at`` says when it did).
         """
         with self._lock:
+            if once and self.sessions and self._is_open():
+                self.close()  # it goes on a fresh link: on a dropped one it would be lost, and there's no second try
             if not retry:
                 try:
                     return self._transact_once(packet, expect_reply, timeout)
@@ -111,19 +121,19 @@ class Transport:
                     raise TransportError(f"{self.describe()}: {exc}") from exc
             attempts = 2
             for attempt in range(1, attempts + 1):
-                fresh = not self._is_open()
+                fresh, sent_before = not self._is_open(), self.sent_at
                 try:
                     return self._transact_once(packet, expect_reply, timeout)
                 except ReplyTimeout:
                     # A silent reply on a *reused* connection often means the
                     # projector dropped the session without telling us.
                     self.close()
-                    if fresh or attempt == attempts:
+                    if once or fresh or attempt == attempts:
                         raise
                     log.info("no reply from the projector: asking again on a freshly opened link")
                 except (TransportError, OSError) as exc:
                     self.close()
-                    if attempt == attempts:
+                    if attempt == attempts or (once and self.sent_at != sent_before):
                         if isinstance(exc, TransportError):
                             raise
                         raise TransportError(f"{self.describe()}: {exc}") from exc
@@ -188,13 +198,15 @@ class Transport:
             raise ReplyTimeout(f"truncated reply: {data.hex(' ')}")
         try:
             return parse_frame(data)
-        except ProtocolError:
+        except ProtocolError as exc:
             self.last_raw_reply = data
-            raise
+            raise UnreadableReply(f"unreadable reply: {data.hex(' ')}") from exc
 
 
 class TcpTransport(Transport):
     """ViewSonic binary protocol over TCP (LAN-control port 4661)."""
+
+    sessions = True
 
     def __init__(self, host: str, port: int = DEFAULT_TCP_PORT, timeout: float = 2.0,
                  connect_timeout: float = 3.0, min_gap: float = 0.1):
