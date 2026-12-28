@@ -99,6 +99,11 @@ class ModelPaths:
     def replies_dir(self) -> str:
         return os.path.join(self.root, "replies")
 
+    @property
+    def greetings_dir(self) -> str:
+        """Your own clips, if you have any (greetings.py): nothing here is downloaded or made."""
+        return os.path.join(self.root, "greetings")
+
     def missing(self, wake_model: str = "hey_jarvis_v0.1", vad: bool = False) -> List[str]:
         needed = [self.oww("melspectrogram.onnx"), self.oww("embedding_model.onnx"), self.wake_model(wake_model)]
         if vad:

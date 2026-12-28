@@ -39,7 +39,7 @@ What you hear back:
 
 | You hear | Meaning |
 |---|---|
-| two rising notes | done: the projector accepted it |
+| two rising notes, or a [greeting](#greetings) of your own | done: the projector accepted it |
 | a gruff voice | anything else, said out loud: "Righto. It'll go off in a minute or two." when it waits (an "off" in the 2 minutes after a start, say), and what went wrong when it didn't work, such as "The plug's switched off…" or "The power's only just come back. Give it a few minutes." The log says more. |
 | one low note | heard "Hey Jarvis" but no command after it |
 
@@ -50,6 +50,43 @@ are in `x100_listener/replies.py`. Without the clips, or with `REPLIES=chimes` i
 chimes instead: two level notes when it waits, and two falling notes when anything went wrong.
 
 More phrases (inputs, mute, volume) are one line of settings each: see [More commands](#more-commands).
+
+### Greetings
+
+With clips of your own, "projector on" can get a hello and "projector off" a goodbye, by the time of day, in
+place of the two rising notes. Everything else sounds as before: an "off" that has to wait still gets "Righto…",
+and no goodbye later.
+
+Put the clips in a folder called `greetings`, as 16-bit mono WAV files, with a `greetings.csv` that says when each
+one plays. Git ignores the folder, and it's never in the release zip, as clips from elsewhere may not be yours to
+share.
+
+```
+filename,english_translation,type,play_from
+morning.wav,Good morning,greeting,05:00
+evening.wav,Good evening,greeting,18:00
+see-you-tomorrow.wav,See you tomorrow,goodbye,05:00
+good-night.wav,Good night,goodbye,21:00
+thanks.wav,Thank you,either,any
+```
+
+* `type` is `greeting` (for "on"), `goodbye` (for "off") or `either`.
+* A clip plays from its `play_from` until the next of its type starts, past midnight too. The time is the Pi's own
+  (`timedatectl` shows it, with its time zone).
+* One with `any` there plays 33% of the time, whatever the hour, in place of the one for the time of day.
+
+Then copy the folder to the Pi, and from there to where the listener can read it. This is also how to change a clip
+or a time later. Upgrades keep them.
+
+```bash
+scp -r greetings x100-controller@x100-pi.local:
+ssh -t x100-controller@x100-pi.local 'sudo rsync -rtp --delete --chown=x100:x100 --chmod=D755,F644 greetings/ /opt/x100-control/models/greetings/ && sudo systemctl restart x100-listener'
+```
+
+The listener's log then says how many it has (`greetings: 5 in …`), and what's wrong with any it can't play: you
+hear the two rising notes for those. `--check` says which would play now, and `--play-replies` plays them after the
+spoken replies. They're made equally loud, and `CHIME_VOLUME` sets how loud. For the notes again, remove the Pi's
+`models/greetings` folder and restart the listener.
 
 ## What you need
 
@@ -417,7 +454,8 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | Two falling notes or a spoken reply | The log line says why. `BRIDGE_UNREACHABLE`: `x100-bridge` isn't running (`systemctl status x100-bridge`). `UNAUTHORIZED`: `BRIDGE_TOKEN` doesn't match `LOCAL_API_TOKEN`. `ENDPOINT_UNREACHABLE`: the bridge can't reach the projector (cable, adapter, RS-232 Control). |
 | Chimes where you'd expect the voice | Its clips aren't made yet: the listener's log says which. Run `cd /opt/x100-control && sudo -u x100 .venv/bin/x100-listener --env-file listener.env --make-replies`, then `sudo systemctl restart x100-listener`. Or `REPLIES=chimes` is set in listener.env. |
 | The voice sounds rushed and high, and the chimes are over in a blip | The speaker is being played at the wrong rate. Builds before 27 December 2026 did this on the Jabra Speak 510, so install a newer one. The listener's log says the rate (`chimes on …, at 48000 Hz`), and warns if the speaker `plays too fast` even so: then set `CHIME_DEVICE` to another speaker. |
-| Two rising notes but nothing happened | It probably heard the other command (on/off) and there was nothing to do. Say it again. |
+| Two rising notes (or a greeting) but nothing happened | It probably heard the other command (on/off) and there was nothing to do. Say it again. |
+| Two rising notes where you'd expect a greeting | The listener's log says why as it starts: look for `greetings:`. If it's "Permission denied", copy them again as in [Greetings](#greetings): the `--chmod` there lets the `x100` user read them. |
 | Two falling notes or a spoken reply after "on", and the log says the projector "hasn't started" | It acknowledged "on" but stayed in standby: it has probably hung. Try its remote: press once, wait about 70 s, and press again. If that can't start it either, switch it off at the wall for 2 minutes, back on, and leave it 3 minutes before using the remote (the bridge stays quiet meanwhile). |
 | "It's hung, so I'm restarting it at the wall" (the backstop) | Leave it: the plug goes off for 30 s, then on, and the projector comes on two or three minutes after you spoke. Commands meanwhile get "It's restarting". `backstop:` lines in the bridge's log say each step. If it says "I restarted it, but it still wouldn't start", switch it off at the wall for 2 minutes. |
 | "…I'll restart it shortly. Give it a few minutes." | It went off or started less than 2 minutes ago, too soon to cut its power. Leave it: the bridge restarts it once the 2 minutes are up, and it comes on about 2 minutes after that. To call it off, say "projector off", or start it with its remote. |
@@ -543,8 +581,8 @@ x100/             projector library: protocol, serial/TCP transports, PJLink, si
 x100_bridge/      the bridge: command handling and state (core.py), local HTTP API (local_api.py),
                   the optional smart plug on the projector's mains (plug.py), and what its draw
                   says the projector did, for the log (plugwatch.py)
-x100_listener/    the listener: audio in, wake word, command spotter, state machine, chimes and spoken
-                  replies, CLI
+x100_listener/    the listener: audio in, wake word, command spotter, state machine, chimes, spoken
+                  replies and greetings, CLI
 deploy/           install.sh, systemd units (the bridge, the listener, the plug recorder, the Wi-Fi check),
                   settings examples, the Wi-Fi check itself (x100-wifi-watch.sh), and the smart plug's
                   setup: x100-mqtt-setup.sh (the broker) and x100-backstop.sh

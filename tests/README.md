@@ -50,6 +50,10 @@ The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
   a line changes, loading them at the speaker's rate and volume, the chime a reply falls back to, and
   fetching the voice (checked, unpacked once, and refused if it reaches outside its folder). A stand-in
   voice is used, so nothing is downloaded. Needs numpy and scipy.
+* `test_greetings.py` – the hello and goodbye in place of the two rising notes: which clip plays at each time of
+  day, how often the one for any time does, the spoken replies left alone (also with the real bridge and the
+  simulated projector), clips made equally loud, what's said about a clip or a `greetings.csv` that's no good, and
+  the service playing one. The clips are made up, as real ones aren't in the repo. Needs numpy and scipy.
 * `test_local_api.py` – the bridge's HTTP API against the real core and the simulated projector: auth,
   malformed requests, deferral, errors, timeouts, the ack going out before the state read-back, the
   listener's client, and the real `x100-bridge` process in local-only mode.
