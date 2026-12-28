@@ -3,16 +3,25 @@
     pip install -e '.[test]' numpy scipy
     pytest -n 12
 
-The code runs on Python 3.11 only, as the Pi does, so test on 3.11.
+The code runs on Python 3.11 only, as the Pi does, so test on 3.11. With uv, which downloads it if needed:
+
+    uv venv -p 3.11 .venv311
+    uv pip install -p .venv311/bin/python -e '.[test]' numpy scipy
+    .venv311/bin/python -m pytest -q -n 12
 
 `-n 12` runs 12 tests at a time (pytest-xdist), which takes a bit over a minute. Nearly all of their time is
-waiting, so a few cores are enough. One at a time, with just `pytest`, they take about 10 minutes.
+waiting, so a few cores are enough. One at a time, without it, they take about 10 minutes.
 
-GitHub runs them too, on each pull request and on `main` (`.github/workflows/checks.yml`). There, 11 are
-skipped: the 10 Alexa schema tests in `test_lambda.py`, and `test_voice_e2e.py`, as they need files that
-aren't in the repo.
+The linters should find nothing:
 
-Many of them measure real time. If one fails only now and then, find out why, rather than running it again.
+    ruff check --select E4,E7,E9,F .
+    shellcheck deploy/*.sh tools/*.sh alexa/infra/*.sh
+
+GitHub runs the tests and the linters on each pull request and on `main`: `.github/workflows/checks.yml`. If a
+command changes, change it in both. 11 tests are skipped there: the 10 Alexa schema tests in `test_lambda.py`,
+and `test_voice_e2e.py` (counted as one), as they need files that aren't in the repo.
+
+Many of the tests measure real time. If one fails only now and then, find out why, rather than running it again.
 
 * `test_protocol.py` – encoder/decoder checked byte-for-byte against ViewSonic's published command list.
 * `test_serial.py` – the RS-232 path, as on the Pi that does everything: the driver, the bridge (with

@@ -1,5 +1,5 @@
-# The linters and the tests, as CLAUDE.md's "Tests and checks" runs them by hand: on every pull request, and
-# on main, which is what gets released to the Pi. Nothing here touches the Pi or the projector.
+# The linters and the tests, as tests/README.md runs them by hand: on every pull request, and on main, which
+# is what gets released to the Pi. Nothing here touches the Pi or the projector.
 name: Checks
 
 on:
