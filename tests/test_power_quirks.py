@@ -1450,10 +1450,12 @@ class FakePlug:
 
 
 def watts_bridge(srv, expect=PowerState.OFF, plug_switch=None, **overrides):
-    """A bridge going by the plug's watts. It reads the projector once as it starts, as it does without the plug."""
-    core = bridge(srv, expect, plug_switch, **dict(WATTS, **overrides))
+    """A bridge going by the plug's watts, once the plug has told it how things stand."""
+    core = BridgeCore(Config(**dict(SCALED, **dict(WATTS, **overrides))),
+                      driver(srv), make_inputs(), publish=lambda doc: None, plug_switch=plug_switch)
+    core.start()
     plug = FakePlug(srv, core)
-    assert wait_for(lambda: core._by_watts and core.state.power == expect, limit=2)
+    assert wait_for(lambda: core._by_watts and core.state.connected and core.state.power == expect, limit=3)
     return core, plug
 
 
@@ -1504,7 +1506,6 @@ def test_going_by_the_plugs_watts_it_asks_nothing_as_it_goes_off(x100, caplog):
 def test_going_by_watts_the_projector_hears_only_what_to_do(x100):
     core, plug = watts_bridge(x100)
     try:
-        heard = len(x100.state.log)
         started_and_settled(core, x100)
         time.sleep(0.5)  # well past the start hold
         assert core.submit_and_wait(OFF)["ok"] and core.state.power == PowerState.COOLING
@@ -1513,9 +1514,8 @@ def test_going_by_watts_the_projector_hears_only_what_to_do(x100):
         assert wait_for(lambda: x100.state.power in (PowerState.WARMING, PowerState.ON), limit=4)
         assert wait_for(lambda: core.state.power == PowerState.ON, limit=4)
         time.sleep(0.5)
-        assert x100.state.log[heard:] == ["W 11 00 00", "R 14 03 (silent)", "W 11 01 00",
-                                          "W 11 00 00", "R 14 03 (silent)"]
-        assert core._today["full readings"] == 1 and core._today["power checks"] == 0  # the one as it started
+        assert x100.state.log == ["W 11 00 00", "R 14 03 (silent)", "W 11 01 00", "W 11 00 00", "R 14 03 (silent)"]
+        assert core._today["full readings"] == 0 and core._today["power checks"] == 0
     finally:
         plug.stop()
         core.stop()
@@ -1662,22 +1662,25 @@ def test_without_fresh_readings_from_the_plug_it_asks_the_projector_as_before(x1
 
 def test_a_bridge_that_hears_nothing_from_the_plug_carries_on_as_without_it(x100, caplog):
     caplog.set_level(logging.INFO, logger="x100.bridge")
-    core = bridge(x100, **dict(WATTS, power_check_seconds=0.2))
+    core = BridgeCore(Config(**dict(SCALED, **dict(WATTS, power_check_seconds=0.2))), driver(x100), make_inputs(),
+                      publish=lambda doc: None)
+    core.start()
     try:
-        heard = len(x100.state.log)  # its first reading
-        time.sleep(0.3)
-        assert x100.state.log[heard:] == []  # waiting for the plug's first reading
+        time.sleep(0.5)
+        assert x100.state.log == []  # waiting for the plug's first reading
         assert wait_for(lambda: any("since the bridge started" in m for m in said(caplog)), limit=2)
-        assert wait_for(lambda: len(x100.state.log) > heard, limit=2)  # asking the projector itself
+        assert wait_for(lambda: core.state.connected and core.state.power == PowerState.OFF, limit=2)
+        heard = len(x100.state.log)
+        assert core._today["full readings"] == 1  # asking the projector itself: a full reading, then power checks
+        assert wait_for(lambda: x100.state.log[heard:heard + 2] == ["R 11 00", "R 11 00"], limit=2)
     finally:
         core.stop()
 
 
-def test_going_by_watts_after_a_plug_cycle_it_is_left_alone_then_read_once(x100):
+def test_going_by_watts_after_a_plug_cycle_it_is_left_alone_and_asked_nothing(x100):
     booting_x100(x100)
     core, plug = watts_bridge(x100)
     try:
-        readings = core._today["full readings"]
         with x100.state.lock:
             x100.state.power_cut()  # the plug's button
         assert wait_for(lambda: core._plug_output is False, limit=2)
@@ -1688,7 +1691,7 @@ def test_going_by_watts_after_a_plug_cycle_it_is_left_alone_then_read_once(x100)
         assert core.submit_and_wait(ON)["reason"] == "booting_minute"  # a wait of 1.5 s here
         assert wait_for(lambda: not core._quiet() and core._by_watts and not core._full_reading_due, limit=4)
         time.sleep(0.5)
-        assert core._today["full readings"] == readings + 1  # once, to tell its standby, and then nothing
+        assert x100.state.log == [] and core.state.power == PowerState.OFF  # its watts say so: it isn't asked
         assert not x100.state.hung and core.submit_and_wait(ON)["ok"]
         assert wait_for(lambda: x100.state.power == PowerState.ON, limit=4)
     finally:
@@ -1696,9 +1699,9 @@ def test_going_by_watts_after_a_plug_cycle_it_is_left_alone_then_read_once(x100)
         core.stop()
 
 
-def cut_into_the_standby_that_looks_on(srv, core, caplog):
-    """A power cut at the plug, after which its standby answers as if it were on, and the one reading after the
-    quiet: the bridge takes it for that standby, by the plug's watts."""
+def cut_into_the_standby_that_looks_on(srv, core):
+    """A power cut at the plug, after which its standby answers as if it were on, and the quiet after it. The bridge
+    doesn't ask: the plug's watts say it's in standby."""
     srv.state.cold_standby_after_power_up = True
     with srv.state.lock:
         srv.state.power_cut()
@@ -1706,29 +1709,27 @@ def cut_into_the_standby_that_looks_on(srv, core, caplog):
     with srv.state.lock:
         srv.state.power_restored()
     assert wait_for(core._quiet, limit=2)
-    assert wait_for(lambda: any(m.startswith("the projector answers as if it were on, but its plug shows standby power "
-                                             "(12 W)") for m in said(caplog)), limit=5)
+    assert wait_for(lambda: not core._quiet() and core.state.connected and not core._full_reading_due, limit=5)
     assert core.state.power == PowerState.OFF and core._doubt_on == "a power cut" and srv.state.cold
 
 
 def test_going_by_watts_after_a_cut_the_standby_that_looks_on_is_told_from_on(x100, caplog):
     """After a power cut its standby can answer as if it were on: after 4 of the 6 power-ups checked by 7 December
-    2026. Nothing it answers tells that standby from on, but its plug does: about 14 W against 150. So the reading
-    after the quiet is taken for standby at once. It used to be taken for on first, which logged a start by its
-    remote that never happened, and ended the standby period with it (7 December 2026)."""
+    2026. Nothing it answers tells that standby from on, but its plug does: about 14 W against 150. So the bridge goes
+    by the plug, and doesn't ask. It used to ask once after the quiet, and until 7 December 2026 it took the answer
+    for on, which logged a start by its remote that never happened, and ended the standby period with it."""
     caplog.set_level(logging.INFO, logger="x100.bridge")
     booting_x100(x100)
     core, plug = watts_bridge(x100)
     try:
-        readings = core._today["full readings"]
-        cut_into_the_standby_that_looks_on(x100, core, caplog)
+        cut_into_the_standby_that_looks_on(x100, core)
         lines = said(caplog)
         assert not any("the bridge didn't start it" in m for m in lines)
         assert not any("-> ON" in m for m in power_changes(caplog))
         assert not any(m.startswith("standby period: ") and "(the plug switched its power off and on)" in m
                        for m in lines)  # it goes on
-        assert "projector reachable (power ON, taken as OFF)" in lines
-        assert not x100.state.hung and core._today["full readings"] == readings + 1  # once, after the quiet
+        assert lines[-1] == "the projector is in standby (the plug: 12 W)"
+        assert not x100.state.hung and x100.state.log == []
     finally:
         plug.stop()
         core.stop()
@@ -1742,17 +1743,16 @@ def test_going_by_watts_after_a_cut_the_standby_that_looks_on_gets_its_on(x100, 
     booting_x100(x100)
     core, plug = watts_bridge(x100)
     try:
-        cut_into_the_standby_that_looks_on(x100, core, caplog)
-        heard = len(x100.state.log)
+        cut_into_the_standby_that_looks_on(x100, core)
         result = core.submit_and_wait(ON)
         assert result["ok"] and not result.get("deferred") and "reason" not in result
-        assert x100.state.log[heard] == "W 11 00 00"  # by its watts: nothing asked first
+        assert x100.state.log[0] == "W 11 00 00"  # by its watts: nothing asked first
         assert core._start_confirmed and core._doubt_on == ""
         assert wait_for(lambda: mock_power(x100) == PowerState.ON and core.state.power == PowerState.ON, limit=4)
         assert not x100.state.hung and not x100.state.cold
         lines = said(caplog)
-        assert any(m == "sending 'on' from the standby that answers as if it were on, after a power cut: its plug "
-                        "shows standby power (12 W)" for m in lines)
+        assert "sending 'on' by its plug, which shows standby power (12 W): the projector itself hasn't been asked " \
+               "since a power cut" in lines
         assert any(m.startswith("standby period: ") and "(the plug switched its power off and on)" in m
                    and m.endswith("ended by the bridge's 'on': it started") for m in lines)
     finally:
@@ -1765,7 +1765,7 @@ def test_from_the_standby_that_looks_on_a_hang_is_still_caught(x100, caplog):
     caplog.set_level(logging.INFO, logger="x100.bridge")
     core, plug = watts_bridge(x100)
     try:
-        cut_into_the_standby_that_looks_on(x100, core, caplog)
+        cut_into_the_standby_that_looks_on(x100, core)
         hung(x100)
         result = core.submit_and_wait(ON)
         assert not result["ok"] and result["reason"] == "not_started"  # no backstop here
@@ -1782,7 +1782,7 @@ def test_without_fresh_readings_from_the_plug_the_standby_that_looks_on_still_ge
     caplog.set_level(logging.INFO, logger="x100.bridge")
     core, plug = watts_bridge(x100)
     try:
-        cut_into_the_standby_that_looks_on(x100, core, caplog)
+        cut_into_the_standby_that_looks_on(x100, core)
         plug.sending.clear()
         assert wait_for(lambda: not core._watts_fresh(), limit=3)
         refused = core.submit_and_wait(ON)  # at once: what the plug said a moment ago may no longer hold
@@ -1799,6 +1799,94 @@ def test_without_fresh_readings_from_the_plug_the_standby_that_looks_on_still_ge
         plug.sending.set()
         assert wait_for(lambda: core._doubt_on == "" and core.state.power in (PowerState.WARMING, PowerState.ON),
                         limit=3)
+    finally:
+        plug.stop()
+        core.stop()
+
+
+# ---------------------------------------------------------------------------- the first thing asked
+
+
+def questions(srv, since=0):
+    """What the projector has been asked, apart from the power query, which does no harm."""
+    return [e for e in srv.state.log[since:] if e.startswith("R ") and not e.startswith("R 11 00")]
+
+
+def test_a_bridge_that_starts_as_the_projector_boots_used_to_hang_it(x100):
+    """A bridge that starts knows nothing, so it asked the projector everything at once. If that was in the first half
+    minute after its power came back, it hung it. A bridge without the plug has nothing else to go by, and still does."""
+    booting_x100(x100)
+    x100.state.unplug()
+    core = bridge(x100, expect=PowerState.WARMING, x100_quirks=True, **POWER_CUT)
+    core.stop()
+    assert x100.state.hung and "R 13 01 (booting)" in x100.state.log
+
+
+def test_a_bridge_that_starts_asks_a_sleeping_projector_nothing(x100, caplog):
+    """The plug's watts say it's in standby, and "on" goes out by them, so there's nothing a question could add. On
+    8 December 2026 the projector hung in a standby during which the bridge had asked it only this, as it started."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    booting_x100(x100)
+    x100.state.unplug()  # and it's booting, so any question would hang it
+    core, plug = watts_bridge(x100)
+    try:
+        time.sleep(1.5)  # past its boot, and several polls
+        assert x100.state.log == [] and not x100.state.hung
+        assert "the projector is in standby (the plug: 12 W)" in said(caplog)
+        assert core.submit_and_wait(ON)["ok"]
+        assert x100.state.log == ["W 11 00 00", "R 14 03 (silent)"]  # "on", and the check that it started
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=4)
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_bridge_that_starts_waits_for_the_plugs_first_reading_but_answers_commands(x100):
+    """The plug speaks about once a minute, so a bridge that has just started waits for it. A command can't wait: it
+    asks the projector itself."""
+    core = BridgeCore(Config(**dict(SCALED, **WATTS)), driver(x100), make_inputs(), publish=lambda doc: None)
+    core.start()
+    try:
+        time.sleep(0.5)  # half its patience with the plug (1 s here, 90 s on the Pi)
+        assert x100.state.log == [] and core.state.power == PowerState.UNKNOWN
+        assert core.submit_and_wait(ON)["ok"]
+        assert x100.state.log[0] == "R 11 00" and writes(x100, "W 11 00")
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=4)
+    finally:
+        core.stop()
+
+
+def test_a_bridge_that_starts_while_its_on_reads_it_once(x100):
+    """Then the questions do no harm, and tell its input and volume."""
+    x100.state.power, x100.state.volume = PowerState.ON, 17
+    core, plug = watts_bridge(x100, expect=PowerState.ON)
+    try:
+        assert wait_for(lambda: core.state.volume == 17 and core.state.input == "HDMI 1", limit=2)
+        heard = len(x100.state.log)
+        time.sleep(1.5)
+        assert x100.state.log[heard:] == [] and core._today["full readings"] == 1
+        assert core.submit_and_wait(ON)["ok"]  # its draw says it's on, so there's no doubt about that
+    finally:
+        plug.stop()
+        core.stop()
+
+
+def test_a_bridge_that_starts_while_it_starts_holds_an_off(x100):
+    """Its draw reaches full power long before it's up (17 s, against 45 or so). So the reading as the bridge starts,
+    while it's on by its draw, is what shows that it has only just started."""
+    x100.state.warmup = 2.5
+    press_remote(x100)
+    core = BridgeCore(Config(**dict(SCALED, **dict(WATTS, start_hold_seconds=3.0))), driver(x100), make_inputs(),
+                      publish=lambda doc: None)
+    core.start()
+    plug = FakePlug(x100, core)
+    plug.draw[PowerState.WARMING] = 151.7
+    try:
+        assert wait_for(core._start_held, limit=2)
+        x100.state.hang_if_off_within = 2.9
+        off = core.submit_and_wait(OFF)
+        assert off["ok"] and off["deferred"]
+        assert wait_for(lambda: writes(x100, "W 11 01"), limit=6) and not x100.state.hung
     finally:
         plug.stop()
         core.stop()
@@ -2386,8 +2474,7 @@ def test_after_a_restart_the_standby_that_looks_on_gets_its_on_too(x100, caplog)
         assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=4)
         assert not x100.state.hung and asked_while_booting(x100) == [] and core._doubt_on == ""
         lines = said(caplog)
-        assert any(m.startswith("backstop: done: the projector has started, from the standby that answers as if it "
-                                "were on") for m in lines)
+        assert any(m.startswith("backstop: done: the projector has started (") for m in lines)
         assert not any("the bridge didn't start it" in m for m in lines)  # no start by its remote that never was
         assert any(m.startswith("standby period: ") and "(the bridge's backstop switched its plug off and on)" in m
                    and m.endswith("ended by the bridge's 'on': it started") for m in lines)
@@ -2477,7 +2564,9 @@ def test_without_the_backstop_a_hang_is_left_as_it_was(x100):
 
 
 def test_a_bridge_restarted_as_the_projector_boots_after_a_restart_used_to_hang_it(x100):
-    """The hazard: a bridge that starts afresh while the projector boots reads it at once, which hangs it."""
+    """The hazard: a bridge that starts afresh while the projector boots reads it at once, which hangs it. One that
+    goes by the plug doesn't any more (test_a_bridge_that_starts_asks_a_sleeping_projector_nothing), but one that hears
+    nothing from the plug still would."""
     booting_x100(x100)
     core, plug, switch = backstop_bridge(x100)
     try:
@@ -2487,7 +2576,7 @@ def test_a_bridge_restarted_as_the_projector_boots_after_a_restart_used_to_hang_
     finally:
         plug.stop()
         core.stop()  # say it's restarted for a new build, or after a crash
-    fresh = bridge(x100, expect=PowerState.WARMING, **WATTS)  # it knows nothing of the restart
+    fresh = bridge(x100, expect=PowerState.WARMING, x100_quirks=True, **POWER_CUT)  # it knows nothing of the restart
     fresh.stop()
     assert x100.state.hung and asked_while_booting(x100)
 
