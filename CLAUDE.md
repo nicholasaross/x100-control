@@ -443,8 +443,7 @@ the wall.
     that waits still gets "Righto…", and no goodbye when it goes out, as the listener isn't told.
   - `greetings/` in Nick's checkout holds the clips, `SOURCE.md` (where they came from, and their terms) and
     `greetings.csv` (when each plays). **Git ignores the folder,** as this repo is public and the clips may not be
-    shareable. So the times are only there and on the Pi, and a change to them has no history: keep it small, and
-    tell him.
+    shareable. README.md's table of them, with the credit to the artist, repeats the times: change both.
   - "Thank you very much" is for `any` time: 33% of the time it plays in place of either (`ANY_TIME_CHANCE`), as he
     asked.
   - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
