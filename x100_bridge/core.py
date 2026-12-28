@@ -179,13 +179,18 @@ class Config:
     # starting up or going off, whichever way it was heading. In between for longer than plug_follow_seconds,
     # it's on (a dim picture, say), unless the bridge switched it off. The plug sends a reading about once a
     # minute and on any change: with none for plug_stale_seconds, the bridge asks the projector as usual until
-    # they're back. Until 17 November 2026, in every standby period, hung or not, the bridge asked it everything
+    # they're back, starting with the power query alone. Before that, with none for plug_overdue_seconds, one has
+    # gone missing: the plug is out of touch, and something may have switched the projector since. So no command is
+    # answered by it from then on (_make_sure): until 28 December 2026, "on" could get "ok" with nothing sent. The
+    # backstop won't cut the power by it either. The bridge doesn't start its own questions that soon, as those are
+    # the risk. Until 17 November 2026, in every standby period, hung or not, the bridge asked it everything
     # just after it went off (the poll that saw the standby, and the check after it), and 9 of 28 hung. Going by
     # the watts, 2 of about 35 did to 17 December. So the questions matter, but they aren't the only cause.
     plug_state: bool = False
     plug_standby_watts: float = 25.0
     plug_follow_seconds: float = 90.0
     plug_stale_seconds: float = 180.0
+    plug_overdue_seconds: float = 90.0
     # The backstop (plug_backstop, X100_PLUG_BACKSTOP; off by default; docs/plug-backstop.md): power-cycling a hung
     # projector through its plug. When the bridge's own "on" hasn't started it 2 s later (volume still answers),
     # and the plug's readings show no change at all in its draw by plug_cause_seconds after the "on", it's hung. The
@@ -448,6 +453,7 @@ class BridgeCore:
         self._plug_watts: Optional[float] = None
         self._plug_read_at: Optional[float] = None
         self._plug_band = ""                    # "standby", "between" or "on", as last acted on
+        self._watts_dropped = False             # a command needed to know, and the last one was overdue (_make_sure)
         self._by_watts = False
         self._watts_wait_from: Optional[float] = None  # when the bridge started waiting for the plug's first reading
         self._watts_said_missing = False
@@ -967,9 +973,11 @@ class BridgeCore:
         return False
 
     def _believed_off(self) -> bool:
-        """Off by a recent reading: an "on" can go straight out without asking first."""
+        """Off by a recent reading: an "on" can go straight out without asking first. Not while a reading of on is
+        doubted (see _doubt_on): then only its plug's watts have shown it in standby, and they have just stopped."""
         s = self.state
-        return (not self.cfg.one_way and not self._by_watts and s.connected and s.power == PowerState.OFF
+        return (not self.cfg.one_way and not self._by_watts and not (self._power_query_lies and self._doubt_on)
+                and s.connected and s.power == PowerState.OFF
                 and time.monotonic() - self._confirmed_at < self.cfg.poll_interval + 5)
 
     def _optimistic_power(self) -> PowerState:
@@ -1032,6 +1040,7 @@ class BridgeCore:
             self._check_link()
         if kind == "restart":
             return self._restart_asked()
+        self._make_sure(op)
         if kind == "power" and str(value).upper() == "ON" and self._believed_off():
             power = PowerState.OFF  # just switch it on: asking first would only add a delay
         else:
@@ -1157,17 +1166,15 @@ class BridgeCore:
 
     def _went_off(self, sent_at: float) -> bool:
         """After an "off" it didn't answer: whether it's going off all the same. Its draw falls within a second or two,
-        and its plug says so at once. Without the plug, it's asked about its input, once: it answers only while on."""
-        if not self._watch_watts():
-            return not self.proj.answers_input()
-        while True:
+        and its plug says so at once. If the plug says nothing, it's asked about its input, once: it answers only while
+        on, when the question does no harm."""
+        while self._watch_watts() and time.monotonic() - sent_at < self.cfg.off_check_seconds:
             with self._plug_news.mutex:  # a look, no more: they're acted on afterwards, as after any "off"
                 news = [n for n in self._plug_news.queue if n[0] == "status" and n[-1] >= sent_at]
             if any(not output or (watts is not None and watts < self.cfg.plug_on_watts) for _, output, watts, *_ in news):
                 return True
-            if time.monotonic() - sent_at >= self.cfg.off_check_seconds:
-                return False
             time.sleep(0.1)
+        return not self.proj.answers_input()
 
     def _check_not_cold(self, power: PowerState) -> None:
         """After a power cut, the X100-4K's standby can answer just like on (see _doubt_on): until a reading
@@ -1282,6 +1289,8 @@ class BridgeCore:
                 self.pending.popleft()
                 continue
             held_on = self._on_held()
+            if not held_on:
+                self._make_sure(head.op)
             try:
                 power = self.state.power if held_on else self._current_power()
             except Unreachable:
@@ -1752,7 +1761,7 @@ class BridgeCore:
             switch_ons > counted
         if watts is not None:
             self._plug_watts = watts if output else 0.0
-            self._plug_read_at = at if at is not None else time.monotonic()
+            self._plug_read_at, self._watts_dropped = at if at is not None else time.monotonic(), False
             self._count("plug readings")
             if self._plug_watts > self.cfg.plug_standby_watts:
                 self._plug_calm_since = None
@@ -1876,7 +1885,7 @@ class BridgeCore:
             return "restart_unable", "the backstop is off (X100_PLUG_BACKSTOP)"
         if self._switch is None or not self._switch.can_switch():
             return "restart_unable", "the bridge can't switch the plug (no broker login for it, or not signed in)"
-        if not (self._watts_fresh() and self._plug_watch.fresh(now)):
+        if not (self._watts_fresh() and self._watts_age() < cfg.plug_overdue_seconds and self._plug_watch.fresh(now)):
             return "restart_unable", "there are no recent readings from the plug"
         if self._plug_holding():
             return "restart_unable", "the plug's power is off, or the bridge is checking whether the plug restarted"
@@ -2165,8 +2174,24 @@ class BridgeCore:
                     "says how things stand", self._span(ago), self._quiet_end())
 
     # ------------------------------------------------------------------ on or standby, by the plug's watts
+    def _watts_age(self) -> float:
+        """How old the plug's last reading is, in seconds."""
+        return time.monotonic() - self._plug_read_at if self._plug_read_at is not None else float("inf")
+
     def _watts_fresh(self) -> bool:
-        return self._plug_read_at is not None and time.monotonic() - self._plug_read_at < self.cfg.plug_stale_seconds
+        return self._watts_age() < self.cfg.plug_stale_seconds and not self._watts_dropped
+
+    def _make_sure(self, op: Dict[str, Any]) -> None:
+        """Before a command that the plug's watts would answer: if its next reading is overdue, they won't do, and the
+        projector is asked instead, until there is one. Not before an "on" from standby or an "off" from on, which goes
+        straight out whatever they say, nor for an "off" while it's going off, when questions are the worst of all."""
+        if not self._by_watts or self._watts_age() < self.cfg.plug_overdue_seconds:
+            return
+        kind = op.get("op")
+        want = str(op.get("value")).upper() if kind == "power" else "ON" if kind == "input" else ""
+        needs_none = {"ON": (PowerState.OFF,), "OFF": (PowerState.ON, PowerState.COOLING)}.get(want, ())
+        if self.state.power not in needs_none:
+            self._watts_dropped = True
 
     def _awaiting_watts(self) -> bool:
         """Just started, with plug_state: the plug sends a reading about once a minute, so wait for one."""
@@ -2177,17 +2202,21 @@ class BridgeCore:
         """Whether the bridge goes by the plug's watts now (see Config), saying so in the log when that changes."""
         if not self.cfg.plug_state:
             return False
-        fresh = self._watts_fresh()
+        fresh, now = self._watts_fresh(), time.monotonic()
         if fresh != self._by_watts:
             self._by_watts = fresh
             if fresh:
                 self._confirm_standby_at = None
+                self._next_poll = min(self._next_poll, now + 1.0)  # from here on, a look each second: see poll()
                 log.info("telling on from standby by what the projector draws (%.0f W now), and asking it nothing "
                          "but what a command needs", self._plug_watts or 0.0)
             else:
                 log.warning("no reading from the projector's plug for %.0f s: asking the projector itself again, as "
-                            "without the plug, until its readings are back", self.cfg.plug_stale_seconds)
-                self._next_poll = min(self._next_poll, time.monotonic())
+                            "without the plug, until its readings are back", self._watts_age())
+                # The plug may have lost its power, and the projector with it. If that's just back, the projector is
+                # booting. So at first it's asked only its power query, and the rest once it has had time to boot.
+                self._next_full_poll = max(self._next_full_poll, now + self.cfg.power_up_quiet_seconds)
+                self._next_poll = min(self._next_poll, now)
         elif not fresh and not self._awaiting_watts() and not self._watts_said_missing \
                 and self._plug_read_at is None and self._watts_wait_from is not None:
             self._watts_said_missing = True
@@ -2213,7 +2242,10 @@ class BridgeCore:
         watts = self._plug_watts or 0.0
         prev = self.state.power
         lasted = now - self.state.power_since
-        ours_off = self._sent_off is not None and now - self._sent_off < self.cfg.plug_follow_seconds
+        # With nothing from the plug since the bridge's own "on" or "off", its last reading can't say what came of that.
+        ours = self._sent_off if self._sent_off is not None else self._sent_on
+        unseen = ours is not None and (self._plug_read_at or 0.0) < ours
+        ours_off = self._sent_off is not None and (unseen or now - self._sent_off < self.cfg.plug_follow_seconds)
         why = f"the plug: {watts:.0f} W"
         power = prev
         band = ("on" if watts >= self.cfg.plug_on_watts else
@@ -2229,7 +2261,7 @@ class BridgeCore:
                 power = PowerState.ON
         elif band == "standby":
             self._seen, self._full_reading_due = PowerState.OFF, False  # nothing more to ask it: see _go_by_watts
-            held = prev == PowerState.WARMING and self._start_held()  # just started: its draw hasn't risen yet
+            held = prev == PowerState.WARMING and (unseen or self._start_held())  # its draw hasn't risen yet
             if not held and not (prev == PowerState.COOLING and self._in_cooldown()):
                 power = PowerState.OFF
                 if prev == PowerState.ON and self._looked_on:  # a reading said on, but it's drawing standby power

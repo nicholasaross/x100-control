@@ -2513,6 +2513,207 @@ def test_a_command_from_before_a_power_cut_gets_no_more_time(x100, caplog, ops):
         core.stop()
 
 
+# ---------------------------------------------------------------------------- a plug that has gone quiet
+
+
+GONE = dict(plug_stale_seconds=4.0, plug_overdue_seconds=0.8)  # 3 minutes, and 90 s
+
+
+def test_the_plugs_readings_answer_a_command_for_a_minute_and_a_half():
+    """It sends one a minute, and any change at once: that's one missed, and half a minute more."""
+    assert 60 < Config().plug_overdue_seconds <= 90 < Config().plug_stale_seconds
+
+
+@pytest.mark.parametrize("overdue, sent", [(4.0, False), (0.8, True)], ids=["believed for 3 minutes", "for 90 s"])
+def test_a_plug_that_has_gone_cant_answer_for_the_projector(x100, overdue, sent):
+    """The hazard, when the bridge went by the plug's last reading for 3 minutes (4 s here): it says on, but the
+    projector's remote has switched it off since. "On" got "ok", and nothing was sent. Now, once the next reading is
+    overdue, the projector is asked first."""
+    core, plug = watts_bridge(x100, plug_stale_seconds=4.0, plug_overdue_seconds=overdue)
+    try:
+        started_and_settled(core, x100)
+        plug.sending.clear()
+        press_remote(x100)
+        time.sleep(1.0)
+        heard = len(writes(x100, "W 11 00"))
+        assert core.submit_and_wait(ON)["ok"]
+        assert wait_for(lambda: len(writes(x100, "W 11 00")) > heard, limit=1.5) == sent
+        assert mock_power(x100) == (PowerState.WARMING if sent else PowerState.OFF)
+    finally:
+        stop(core, plug)
+
+
+def test_an_off_or_a_volume_is_carried_out_though_the_plug_missed_the_start(x100):
+    """The other way round. "Off" got "ok" and it stayed on, and the volume was refused, as "the projector is off"."""
+    core, plug = watts_bridge(x100, **GONE)
+    try:
+        plug.sending.clear()
+        press_remote(x100)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON)
+        time.sleep(1.0)
+        assert core.state.power == PowerState.OFF  # by the plug's last reading
+        assert core.submit_and_wait([{"op": "volume", "value": 7}])["ok"]
+        assert wait_for(lambda: x100.state.volume == 7, limit=3)
+        assert core.submit_and_wait(OFF)["ok"]
+        assert wait_for(lambda: mock_power(x100) == PowerState.OFF, limit=3)
+    finally:
+        stop(core, plug)
+
+
+def test_the_bridges_own_questions_wait_longer_and_an_on_from_standby_needs_none(x100):
+    """Most likely nobody has touched it, and in standby the questions are the risk. So until a command needs an answer
+    that only a reading can give, nothing is asked for 3 minutes, as before."""
+    core, plug = watts_bridge(x100, **GONE)
+    try:
+        plug.sending.clear()
+        time.sleep(1.6)  # twice as long as it takes to be overdue
+        assert core._by_watts and x100.state.log == []
+        assert core.submit_and_wait(ON)["ok"]
+        assert x100.state.log == ["W 11 00 00", "R 14 03 (silent)"]
+    finally:
+        stop(core, plug)
+
+
+def test_with_the_plug_gone_an_off_said_twice_asks_nothing(x100):
+    """Questions just after it goes off are the ones most suspected of hanging it. The plug's last reading, from before
+    the "off", says on. For 90 s (2 s here) the bridge went by its own "off", and then by that: "it didn't go off"."""
+    x100.state.hang_if_asked_after_off = 3.0
+    core, plug = watts_bridge(x100, **GONE)
+    try:
+        started_and_settled(core, x100)
+        plug.sending.clear()
+        assert core.submit_and_wait(OFF)["ok"]
+        heard, sent_at = len(x100.state.log), core._sent_off
+        for after in (1.0, 2.4):
+            time.sleep(max(0.0, sent_at + after - time.monotonic()))
+            assert core.submit_and_wait(OFF)["ok"] and core.state.power == PowerState.COOLING
+        assert x100.state.log[heard:] == [] and not x100.state.hung
+    finally:
+        stop(core, plug)
+
+
+def test_with_the_plug_gone_an_on_after_the_bridges_off_starts_it(x100):
+    """It waited for the plug to show standby, until the plug's last reading was taken to mean that the projector hadn't
+    gone off. Then the "on" was dropped, as it was "on already"."""
+    core, plug = watts_bridge(x100, **GONE)
+    try:
+        started_and_settled(core, x100)
+        plug.sending.clear()
+        assert core.submit_and_wait(OFF)["ok"]
+        heard = len(writes(x100, "W 11 00"))
+        assert core.submit_and_wait(ON)["ok"]
+        assert wait_for(lambda: len(writes(x100, "W 11 00")) == heard + 1, limit=2)
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=3) and not core.pending
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("when", ["while it starts", "once it's on"])
+def test_with_the_plug_gone_the_bridges_own_on_still_counts(x100, when):
+    """The plug's last reading, from before the bridge's "on", says standby. Once the hold after the start was over,
+    the bridge believed that again: an "off" that had waited was dropped, as it was "in standby already", and a new one
+    got "ok", with nothing sent. A second "on" went to a projector that was on."""
+    core, plug = watts_bridge(x100, **GONE)
+    try:
+        plug.sending.clear()
+        assert core.submit_and_wait(ON)["ok"]
+        if when == "once it's on":
+            time.sleep(1.4)  # past the hold
+            assert mock_power(x100) == PowerState.ON and core.state.power == PowerState.WARMING
+            assert core.submit_and_wait(ON)["ok"] and len(writes(x100, "W 11 00")) == 1
+        assert core.submit_and_wait(OFF)["ok"]  # it waits: for the hold, or for the few seconds after it's first seen on
+        assert wait_for(lambda: writes(x100, "W 11 01") and mock_power(x100) == PowerState.OFF, limit=3)
+        assert not x100.state.hung
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("fault", ["lose_acks", "drop_replies"], ids=["the answer is lost", "the off is lost"])
+def test_with_the_plug_gone_too_an_off_without_an_answer_is_looked_into(x100, fault):
+    """No news from the plug doesn't mean it's still on, if the plug is out of touch."""
+    core, plug = lossy(x100, True, **GONE)
+    try:
+        started_and_settled(core, x100)
+        plug.sending.clear()
+        fail_next(x100, fault)
+        went = fault == "lose_acks"
+        assert core.submit_and_wait(OFF)["ok"] == went
+        assert mock_power(x100) == (PowerState.OFF if went else PowerState.ON)
+        assert core.state.power == (PowerState.COOLING if went else PowerState.ON)
+        assert x100.state.log[-1] == ("R 13 01 (silent)" if went else "R 13 01")  # asked once about its input
+    finally:
+        stop(core, plug)
+
+
+def test_its_power_isnt_cut_by_a_reading_thats_overdue(x100):
+    core, plug, switch = backstop_bridge(x100, **GONE)
+    try:
+        plug.sending.clear()
+        time.sleep(1.0)
+        assert core._watts_fresh()
+        result = core.submit_and_wait(RESTART)
+        assert not result["ok"] and result["reason"] == "restart_unable" and "no recent readings" in result["message"]
+        assert switch.sent == [] and x100.state.log == []
+    finally:
+        stop(core, plug)
+
+
+def test_an_on_just_after_the_plug_goes_quiet_asks_the_projector_first(x100):
+    """The bridge has gone by the plug since it started, so nothing the projector has said tells its standby from the one
+    that answers as if it were on. For a while it had no way to tell, and refused the "on". Now it asks."""
+    core, plug = watts_bridge(x100)
+    try:
+        assert core._doubt_on == "the bridge started" and x100.state.log == []
+        plug.sending.clear()
+        assert wait_for(lambda: x100.state.log == ["R 11 00"], limit=2)
+        assert core.submit_and_wait(ON)["ok"]
+        assert x100.state.log == ["R 11 00", "R 11 00", "R 13 01 (silent)", "R 14 03", "R 14 00",  # it's in standby
+                                  "W 11 00 00", "R 14 03 (silent)"]
+    finally:
+        stop(core, plug)
+
+
+def test_a_plug_that_goes_quiet_a_second_time_is_noticed_too(x100):
+    """The bridge's next look at the projector could be an hour off (X100_POWER_CHECK_SECONDS) by the time the plug was
+    back, and until then nothing noticed that it had gone again."""
+    core, plug = watts_bridge(x100)
+    try:
+        for _ in range(3):
+            plug.sending.clear()
+            assert wait_for(lambda: not core._by_watts, limit=2.5)
+            plug.sending.set()
+            assert wait_for(lambda: core._by_watts, limit=1)
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("doing", ["on", "in standby"])
+def test_a_plug_that_goes_quiet_may_have_lost_its_power_with_the_projector(x100, doing):
+    """Switched off at the wall, they both go. If the power is just back as the bridge gives up on the plug's readings,
+    the projector is booting, and a full reading hangs it. So the bridge starts with the power query alone."""
+    booting_x100(x100)
+    core, plug = watts_bridge(x100)
+    try:
+        if doing == "on":
+            started_and_settled(core, x100)
+        plug.sending.clear()
+        time.sleep(0.4)
+        with x100.state.lock:
+            x100.state.power_cut()
+        time.sleep(0.4)
+        with x100.state.lock:
+            x100.state.power_restored()
+        assert wait_for(lambda: not core._by_watts, limit=1)  # after a second without a reading
+        assert wait_for(lambda: asked_while_booting(x100), limit=1)
+        assert wait_for(lambda: not x100.state.booting(), limit=2)
+        assert set(asked_while_booting(x100)) == {"R 11 00 (booting)"} and not x100.state.hung
+        if doing == "on":  # and the rest once it has had time to boot, to find out what it's doing now
+            assert wait_for(lambda: core.state.power == PowerState.OFF, limit=3) and not x100.state.hung
+        assert core.submit_and_wait(ON)["ok"]
+    finally:
+        stop(core, plug)
+
+
 # ---------------------------------------------------------------------------- an "on" that has to wait
 
 
