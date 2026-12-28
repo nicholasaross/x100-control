@@ -218,6 +218,7 @@ class Config:
     warmup_seconds: float = 90.0
     cooldown_seconds: float = 5.0
     settle_seconds: float = 15.0
+    start_answers_seconds: float = 45.0  # by when it usually answers about its input after a start (from 40 to 43 s)
     start_hold_seconds: float = 120.0
     power_up_quiet_seconds: float = 300.0
     outage_probe_seconds: float = 30.0
@@ -406,6 +407,8 @@ class BridgeCore:
         self._last_reading: Optional[PowerReading] = None  # what it answered, for the log
         self._start_confirmed = False           # our last "on" was seen to start it
         self._on_answered = True                # ...and acknowledged
+        self._answered_at: Optional[float] = None  # since when it has answered about its input in this start, and when
+        self._silent_at: Optional[float] = None    # it was last asked and didn't (see _takes_commands)
         self._came_on_at: Optional[float] = None  # when the bridge last took it as on, however it got there
         # The link: it stopped answering (power queries only, now and then), or it has just started
         # answering again and may be booting (silence).
@@ -892,6 +895,29 @@ class BridgeCore:
         return (self._power_query_lies and s.power == PowerState.ON
                 and time.monotonic() - s.power_since < self.cfg.settle_seconds)
 
+    def _takes_commands(self) -> bool:
+        """It's on: whether it takes anything but a power command yet. Without the plug, it does: "on" then means that
+        it has answered about its input. But by its plug's watts it's on about 17 s after it starts, when it answers
+        nothing but its power query for another half a minute, or longer. What's sent then is lost, and as it got no
+        answer, it was taken for a power cut too. So while a command waits, the bridge asks about its input, every
+        fast_poll_interval, until it answers. (That does no harm as it starts: without the plug, the bridge asks all
+        the time.) Then it has settle_seconds to settle, as without the plug."""
+        now, started = time.monotonic(), self._started_at
+        if not self._by_watts or started is None or now - started >= self.cfg.warmup_seconds:
+            return True
+        if self._settling():
+            return False  # it has only just begun to draw as much as when on: too soon to ask
+        if self._answered_at is None or self._answered_at < started:
+            silent = self._silent_at is not None and self._silent_at >= started
+            if silent and now - (self._silent_at or 0.0) < self.cfg.fast_poll_interval:
+                return False
+            if not self.proj.answers_input():
+                self._silent_at = now
+                return False
+            # If it answers the first time it's asked, it may have been doing so for a while.
+            self._answered_at = now if silent else min(now, started + self.cfg.start_answers_seconds)
+        return now - self._answered_at >= self.cfg.settle_seconds
+
     def _start_held(self) -> bool:
         """Within start_hold_seconds of it starting: no power command goes to an X100-4K (see Config)."""
         return (self._power_query_lies and self._started_at is not None
@@ -972,7 +998,7 @@ class BridgeCore:
         if held:
             log.info("deferring %s until %.0f s after the projector started (sooner, it can hang)",
                      op, self.cfg.start_hold_seconds)
-        elif wait_for == PowerState.ON and self._settling():
+        elif wait_for == PowerState.ON and self.state.power == PowerState.ON:
             log.info("deferring %s until the projector has settled (it has only just come on)", op)
         else:
             log.info("deferring %s until projector is %s", op, wait_for.value)
@@ -1072,6 +1098,8 @@ class BridgeCore:
             if power == PowerState.WARMING or queued:
                 return self._defer({"op": "input", "value": d.alexa}, PowerState.ON, cmd_id)
             self._check_not_cold(power)
+            if not self._takes_commands():
+                return self._defer({"op": "input", "value": d.alexa}, PowerState.ON, cmd_id)
             self._select_input(d.alexa)
             return False
 
@@ -1082,6 +1110,8 @@ class BridgeCore:
                 return self._defer(op, PowerState.ON, cmd_id)
             if power in (PowerState.OFF, PowerState.COOLING):
                 raise BridgeError("NOT_IN_OPERATION", "projector is off", "projector_off")
+            if not self._takes_commands():
+                return self._defer(op, PowerState.ON, cmd_id)
             self._run_simple(kind, value)
             return False
 
@@ -1246,7 +1276,8 @@ class BridgeCore:
     def _run_pending_now(self) -> None:
         while self.pending:
             head = self.pending[0]
-            if time.monotonic() > head.deadline:
+            # Its time runs from the bridge's "on", if that came later: after a restart at the wall, say.
+            if time.monotonic() > max(head.deadline, (self._sent_on or 0.0) + self.cfg.defer_timeout):
                 log.warning("giving up on deferred %s (projector never became %s)", head.op, head.wait_for.value)
                 self.pending.popleft()
                 continue
@@ -1263,7 +1294,8 @@ class BridgeCore:
             if power != head.wait_for or held_on:
                 return
             is_power = head.op.get("op") == "power"
-            if power == PowerState.ON and (self._settling() or (is_power and self._start_held())):
+            if power == PowerState.ON and (self._settling() or (
+                    self._start_held() if is_power else not self._takes_commands())):
                 return  # just started: give its input and settings a few seconds to settle, and an "off" longer
             self.pending.popleft()
             try:

@@ -60,7 +60,7 @@ def driver(srv):
 SCALED = dict(poll_interval=30, fast_poll_interval=0.1, heartbeat_interval=600, defer_timeout=10,
               warmup_seconds=5, cooldown_seconds=0.6, settle_seconds=0.5, start_check_seconds=0.3,
               volume_step_delay=0, pending_check_interval=0.05, power_check_wait=0.15,
-              standby_confirm_seconds=0.3, confirm_input_wait=0.3)
+              standby_confirm_seconds=0.3, confirm_input_wait=0.3, start_answers_seconds=1)
 
 
 def bridge(srv, expect=PowerState.OFF, plug_switch=None, **overrides):
@@ -1811,11 +1811,6 @@ def test_without_fresh_readings_from_the_plug_the_standby_that_looks_on_still_ge
 # ---------------------------------------------------------------------------- the first thing asked
 
 
-def questions(srv, since=0):
-    """What the projector has been asked, apart from the power query, which does no harm."""
-    return [e for e in srv.state.log[since:] if e.startswith("R ") and not e.startswith("R 11 00")]
-
-
 def test_a_bridge_that_starts_as_the_projector_boots_used_to_hang_it(x100):
     """A bridge that starts knows nothing, so it asked the projector everything at once. If that was in the first half
     minute after its power came back, it hung it. A bridge without the plug has nothing else to go by, and still does."""
@@ -2376,6 +2371,146 @@ def test_a_projector_that_says_what_its_doing_tells_whether_the_command_took(arr
             assert len(writes(srv, "W 11 00")) == 1
         finally:
             core.stop()
+
+
+# ---------------------------------------------------------------------------- a command while it starts
+
+
+INPUT = [{"op": "input", "value": "HDMI 2"}]
+
+
+def slow_to_take_commands(srv, **overrides):
+    """A bridge going by a plug that shows it on almost as soon as it starts. The real one draws as much as when on from
+    17 s, and takes no commands until 40 s at the soonest."""
+    srv.state.warmup = 2.0
+    core, plug = watts_bridge(srv, **overrides)
+    plug.draw[PowerState.WARMING] = 151.7
+    return core, plug
+
+
+def test_a_command_sent_before_it_takes_any_is_lost(x100):
+    """The hazard: it's starting, and drawing as much as when it's on, but answers nothing except its power query."""
+    x100.state.warmup = 2.0
+    proj = driver(x100)
+    proj.power_on()
+    with pytest.raises(Unreachable):
+        proj.select_source(0x07)
+    assert wait_for(lambda: mock_power(x100) == PowerState.ON) and x100.state.source == 0x03
+
+
+def test_going_by_watts_an_input_from_standby_waits_until_it_takes_commands(x100):
+    """It used to go out 15 s after its draw said on, and was lost. Now the bridge asks about its input until it
+    answers, gives it time to settle, and sends the command, once."""
+    core, plug = slow_to_take_commands(x100)
+    try:
+        result = core.submit_and_wait(INPUT)
+        assert result["ok"] and result["deferred"]
+        assert wait_for(lambda: x100.state.source == 0x07, limit=5)
+        on, check, *asked, sent = x100.state.log
+        assert (on, check, sent) == ("W 11 00 00", "R 14 03 (silent)", "W 13 01 07")
+        assert set(asked[:-1]) == {"R 13 01 (silent)"} and asked[-1] == "R 13 01"  # nothing else, and not once it answered
+        assert core._today["outages"] == 0
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("started_by", ["the bridge", "its remote"])
+@pytest.mark.parametrize("op, done", [
+    (INPUT[0], lambda s: s.source == 0x07),
+    ({"op": "volume", "value": 33}, lambda s: s.volume == 33),
+    ({"op": "volume_delta", "value": 5}, lambda s: s.volume == 25),
+    ({"op": "mute", "value": True}, lambda s: s.muted),
+    ({"op": "key", "value": 0x92}, lambda s: s.keys == [0x92]),
+], ids=["input", "volume", "volume_delta", "mute", "key"])
+def test_going_by_watts_a_command_while_it_starts_waits_too(x100, op, done, started_by):
+    """It used to go straight out, as its draw said on. It was lost, the caller heard "unreachable", and for want of an
+    answer the projector was left alone as after a power cut."""
+    core, plug = slow_to_take_commands(x100)
+    try:
+        if started_by == "the bridge":
+            assert core.submit_and_wait(ON)["ok"]
+        else:
+            press_remote(x100)
+        assert wait_for(lambda: core.state.power == PowerState.ON, limit=2)
+        assert mock_power(x100) == PowerState.WARMING  # but not yet, really
+        result = core.submit_and_wait([op])
+        assert result["ok"] and result["deferred"]
+        assert wait_for(lambda: done(x100.state), limit=5)
+        assert core._today["outages"] == 0 and not core._link_down()
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("warmup, asked", [(5.0, ["R 13 01"]), (1.5, [])], ids=["within its warm-up", "after it"])
+def test_going_by_watts_a_command_once_it_has_been_on_a_while_goes_straight_out(x100, warmup, asked):
+    """The first time it's asked, it answers, as it will have for a while: there's nothing to wait for. After its
+    longest warm-up (90 s) it isn't even asked."""
+    core, plug = watts_bridge(x100, warmup_seconds=warmup)
+    try:
+        started_and_settled(core, x100)
+        heard = len(x100.state.log)
+        result = core.submit_and_wait(INPUT)
+        assert result["ok"] and not result["deferred"] and x100.state.source == 0x07
+        assert core.submit_and_wait([{"op": "volume", "value": 33}])["ok"]
+        assert x100.state.log[heard:] == [*asked, "W 13 01 07", "W 13 2A 21"]  # asked once for each start, at most
+    finally:
+        stop(core, plug)
+
+
+def test_an_input_asked_of_a_hung_projector_gets_there_after_its_restart(x100, caplog):
+    """The restart takes longer than a command normally waits (2 minutes), so the input used to be given up on just as
+    the projector came back. Its time now runs from the start it's waiting for."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    booting_x100(x100)
+    core, plug, switch = backstop_bridge(x100, defer_timeout=2.5)
+    try:
+        hung(x100)
+        result = core.submit_and_wait(INPUT)
+        assert result["ok"] and result["deferred"] and result["reason"] == "restarting"
+        assert wait_for(lambda: x100.state.source == 0x07, limit=9)
+        assert switch.sent == ["off", "on"] and not any(m.startswith("giving up on") for m in said(caplog))
+    finally:
+        stop(core, plug)
+
+
+def test_an_input_behind_an_on_that_waits_gets_its_time_too(x100, caplog):
+    """The same, when the "on" it needs has to wait out the hold after the last start."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    core, plug = watts_bridge(x100, start_hold_seconds=4.0, defer_timeout=2.5)
+    try:
+        on_and_off_again(core, x100, "the bridge")
+        result = core.submit_and_wait(INPUT)
+        assert result["ok"] and result["deferred"] and result["reason"] == "queued_on_held"
+        assert wait_for(lambda: x100.state.source == 0x07, limit=8)
+        assert len(writes(x100, "W 13 01")) == 1 and not any(m.startswith("giving up on") for m in said(caplog))
+    finally:
+        stop(core, plug)
+
+
+@pytest.mark.parametrize("ops", [OFF, INPUT], ids=["off", "input"])
+def test_a_command_from_before_a_power_cut_gets_no_more_time(x100, caplog, ops):
+    """Only the bridge's own "on" gives it more. After a cut, the standby that answers as if it were on looks like a
+    start too: for 2 more minutes the bridge asked it things every second, for an "off" it would never send."""
+    caplog.set_level(logging.INFO, logger="x100.bridge")
+    x100.state.cold_standby_after_power_up = True
+    core = bridge(x100, **dict(POWER_CUT, x100_quirks=True, power_check_seconds=3600, start_hold_seconds=1.5,
+                               defer_timeout=1.5, power_up_quiet_seconds=3.0))
+    try:
+        assert core.submit_and_wait(ON + ops)["deferred"]
+        with x100.state.lock:
+            x100.state.power_cut()
+        assert wait_for(core._link_down, limit=3)
+        with x100.state.lock:
+            x100.state.power_restored()
+        assert wait_for(core._quiet, limit=2) and core.state.power == PowerState.OFF
+        core._next_pending_check = core._next_poll + 0.1  # it's read first, as it nearly always is on the Pi
+        assert wait_for(lambda: core.state.power == PowerState.ON, limit=4)  # by its answers
+        assert mock_power(x100) == PowerState.OFF
+        assert wait_for(lambda: not core.pending, limit=1)
+        assert any(m.startswith("giving up on deferred") for m in said(caplog))
+        assert not [w for w in writes(x100, "W ") if w != "W 11 00 00"]
+    finally:
+        core.stop()
 
 
 # ---------------------------------------------------------------------------- an "on" that has to wait
