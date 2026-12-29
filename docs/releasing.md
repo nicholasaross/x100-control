@@ -36,3 +36,5 @@ Ask Nick before you install a build.
   x100-controller@x100-pi.local:`, then in a tab of Nick's Terminal panel, for his password, the `sudo rsync` command
   in README.md (Greetings). It lets the `x100` user read them (on the Mac, only Nick can), and restarts just the
   listener. Its log should then say `greetings: 7 in /opt/x100-control/models/greetings`.
+  - If a build goes in at the same time, put that `sudo rsync` first in the install's command. That's one password, and
+    one restart. It worked on 29 December.

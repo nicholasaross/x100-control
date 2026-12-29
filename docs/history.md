@@ -20,6 +20,7 @@ Each build's commit has the tag `build-<id>`.
 | `3c55fa0d` | 17 December, 11:18 | The Wi-Fi check, the waiting "off" and the waiting restart |
 | `8f216d82` | 17 December, 13:32 | The waiting "on" |
 | `96c840f8` | 27 December, 09:04 | The voice and the chimes at 48 kHz |
+| `b36ad2db` | 29 December, 10:21 | The greetings, the power fixes and smaller things below, and a listener that ends if its mic goes as it loads, instead of sticking |
 
 ## The hang test, 18 October to 5 December
 
@@ -80,8 +81,10 @@ Each build's commit has the tag `build-<id>`.
 ## Five faults found by reading the code, 28 December
 
 Found in a review of the code, and fixed the same day with Nick's OK. Only the first is known to have happened on the real
-projector, as it did every time. The others were shown in the simulator. The fixes haven't been tried on the real one yet.
-[bridge.md](bridge.md) says what the bridge does now.
+projector, as it did every time. The others were shown in the simulator. The fixes are in build b36ad2db. The first was
+seen as it was installed: the bridge started in standby, and asked the projector nothing. The others haven't been tried on
+the real one yet. The fourth can't come up in Nick's house, as his `listener.env` has no phrases for inputs
+(`EXTRA_PHRASES`). [bridge.md](bridge.md) says what the bridge does now.
 
 1. **It questioned the projector in standby** as the bridge started, and after every power cut, though the plug's watts
    already said it was in standby. The first of the two hangs since 17 November came in a standby with such a reading.

@@ -39,8 +39,8 @@ Nick first.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
 - **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status` and plain `trace` included. So it
   first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. While it may be
-  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`. `x100ctl probe` and
-  `x100-bridge --check` are safe then too, but not in the build on the Pi now: up to 96c840f8, they ask everything.
+  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`, `x100ctl probe` or
+  `x100-bridge --check`, which ask only the power query.
 
 **Any change to power handling needs a test** in `tests/test_power_quirks.py` that first shows the hazard in the
 simulator (`x100/mock.py`, in quirks mode), then shows it prevented.
@@ -130,7 +130,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `96c840f8`, since 27 December.
+The build on the Pi is `b36ad2db`, since 29 December.
 
 ## Working with Nick
 
@@ -159,14 +159,13 @@ The build on the Pi is `96c840f8`, since 27 December.
 
 ## Open items (as of 2026-12-29)
 
-- **The greetings aren't on the Pi yet,** and nobody has heard them on the Jabra. They need a build with
-  `greetings.py`, and then the clips (`docs/releasing.md`). Then Nick is to say whether they're as loud as the
-  gruff voice.
-- **The five power fixes of 28 December, and the four smaller ones of 29 December, aren't on the Pi yet**
-  (`docs/history.md`). They need a new build and Nick's OK. None has been tried on the real projector: an input asked
-  for from standby is the one to try, as that never worked.
-- **Nor is the fix for a listener that sticks,** if the Jabra goes in the half minute while it loads. Until then,
-  restart the Pi if that happens. `docs/listener.md` says how to try the fix.
+- **Nick is to say whether the greetings are as loud as the gruff voice.** They've been on the Pi since 29 December.
+- **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
+  bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
+  standby. That needs `EXTRA_PHRASES` in `listener.env`, which Nick's doesn't have, so Jarvis knows only on, off and
+  restart.
+- **Nor has the fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, been tried on the
+  Pi. `docs/listener.md` says how.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
