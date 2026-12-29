@@ -107,15 +107,17 @@ All dates are in 2026.
   - "HDMI three" got no answer. It had no phrase, and the bridge didn't know its code.
   - From standby, "switch to HDMI two" got no answer 5 times. It woke each time, but caught no command, so nothing
     reached the bridge. What happens from standby is still to be seen.
-  - Later it woke twice more and caught nothing, probably "projector on". The next try, "turn on the projector",
-    worked. So it wasn't stuck. On the Mac, his whole sequence in one go gave each of 28 voices the same answer to
-    "two" after the "off" as before it.
-- **Why it missed them isn't certain,** as no recordings are kept. Two likely causes, from the same 28 voices:
-  - **It hears letters, not meanings.** Asked to write down "HDMI two", the model mostly put "TOO" or "TO", and only
-    "TWO" counted. "HDMI" itself came out as "HDM I" or "AGE DMI".
-  - **He may have been too loud.** 6 of the day's 10 misses were loud enough to need no boost, but only 1 of the 5
-    commands it caught. Distorted by being 12 dB too loud, "switch to HDMI …" went from 88% heard to 69%. On and off
-    lost only 4 to 7 points.
+  - Later it woke 3 more times and caught nothing. Two of those were probably "projector on", as the next try, "turn on
+    the projector", worked. So it wasn't stuck. On the Mac, his whole sequence in one go gave each of 28 voices the same
+    answer to "two" after the "off" as before it.
+- **Why it missed them isn't certain,** as no recordings are kept. The same 28 voices point to one likely cause, and
+  one possible one:
+  - **Likely: it hears letters, not meanings.** Asked to write down "HDMI two", the model mostly put "TOO" or "TO", and
+    only "TWO" counted. "HDMI" itself came out as "HDM I" or "AGE DMI".
+  - **Possible: he was too loud.** Distorted by being 12 dB too loud, "switch to HDMI …" went from 88% heard to 69%. On
+    and off lost only 4 to 7 points. But the log doesn't show it. 3 of the 5 misses were loud enough to need no boost,
+    and neither of the 2 it caught, which is too few to go by. On, off and restart were caught 6 times that day with
+    no boost.
 - **So builds after e9ad9cd2 listen for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
   model's belief is shared out between them. The share heard right, from about 28 takes of each phrase in quiet, and
   twice that in the other two:

@@ -32,6 +32,8 @@ Ask Nick before you install a build.
   Terminal panel, as `ssh -t x100-controller@x100-pi.local 'rm -rf x100-control && unzip -q
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
+  - Leave it a minute before trying a command: until the plug's first reading, the bridge may not know if the projector
+    is on ([bridge.md](bridge.md)).
 - **The greetings go separately,** the first time and whenever a clip or a time changes. `scp -r greetings
   x100-controller@x100-pi.local:`, then in a tab of Nick's Terminal panel, for his password, the `sudo rsync` command
   in README.md (Greetings). It lets the `x100` user read them (on the Mac, only Nick can), and restarts just the
