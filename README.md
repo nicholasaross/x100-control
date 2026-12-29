@@ -606,7 +606,10 @@ deploy/           install.sh, systemd units (the bridge, the listener, the plug 
 tools/            check-pi-wheels.sh: checks every listener package has a 64-bit ARM build;
                   make_release.py: builds the zip and stamps its build ID
 alexa/            the optional Alexa route: Lambda, CloudFormation, deploy and teardown scripts
-docs/             designs for review: plug-backstop.md (power-cycling a hung projector through its plug)
+docs/             what's been learnt: how the projector behaves (x100-4k.md), what the bridge does about it
+                  (bridge.md), the listener (listener.md), Nick's Pi and plug (pi-and-plug.md), releasing
+                  (releasing.md), and what was tried and when (history.md). Also the design of the restart
+                  at the wall (plug-backstop.md)
 tests/            see tests/README.md
 .github/          the checks GitHub runs on each pull request and on main: the linters and the tests
 Dockerfile, docker-compose.yml    the bridge in Docker, for the LAN layout

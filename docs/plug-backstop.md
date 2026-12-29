@@ -31,7 +31,7 @@ From the bridge's log and the plug's readings, October to November 2026:
   46 s after the power returned (17 November), and a serial "on" 1.5 to 5 minutes after (7 November).
   The bridge already waits before asking anything: 60 s on Nick's Pi (`X100_POWER_UP_QUIET_SECONDS`,
   300 s by default).
-- **The hazards it must respect** (all in CLAUDE.md):
+- **The hazards it must respect** (all in [x100-4k.md](x100-4k.md)):
   - questions in the first 30-34 s of a boot hang it;
   - an "off" soon after a start hung it once;
   - after some power-ups its standby answers as if it were on (1 of 2 on 15 October), and whether
