@@ -25,9 +25,9 @@ All dates are in 2026.
     command got (`command boosted +7 dB`; loud enough, and it isn't mentioned). From 1 to 27 December, half
     of the wakes with a command needed 7 dB or less, and half of the others 28 dB or more. At 10 dB or less
     were 33 of the 46 with a command, and 70 of the 1,331 without.
-  - Builds after e9ad9cd2 log how loud it was at its loudest (`peak -3 dB`; 0 is all the mic can give), and when no
-    command is caught, how loud whatever followed was. So a missed command can be told from a false wake, and from one
-    said too loud.
+  - Since build 1cf456d9, the log says how loud it was at its loudest (`peak -3 dB`; 0 is all the mic can give), and
+    when no command is caught, how loud whatever followed was. So a missed command can be told from a false wake, and
+    from one said too loud.
   - **It misses about 1 command in 11,** after waking. From 2 November to 27 December it caught 90. About 9
     more times it woke, caught nothing, and a second try within 17 s worked. 7 of those 9 were at 10 dB or
     less. Why isn't known, as no recordings are kept. In the same replay, `KWS_BOOST=2.5`,
@@ -101,8 +101,9 @@ All dates are in 2026.
 ## Phrases for inputs
 
 - **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). Nick's `listener.env` has had "switch to
-  HDMI one" and "two", and "projector HDMI one" and "two", since build e9ad9cd2 on 29 December.
-- **Nick's first try, that day:**
+  HDMI one" and "two", and "projector HDMI one" and "two", since build e9ad9cd2 on 29 December, and the same for "three"
+  and "four" since 1cf456d9, that afternoon.
+- **Nick's first try, with e9ad9cd2:**
   - With the projector on, "switch to HDMI two" and then "one" worked first time, with the thank-you.
   - "HDMI three" got no answer. It had no phrase, and the bridge didn't know its code.
   - From standby, "switch to HDMI two" got no answer 5 times. It woke each time, but caught no command, so nothing
@@ -118,7 +119,7 @@ All dates are in 2026.
     and off lost only 4 to 7 points. But the log doesn't show it. 3 of the 5 misses were loud enough to need no boost,
     and neither of the 2 it caught, which is too few to go by. On, off and restart were caught 6 times that day with
     no boost.
-- **So builds after e9ad9cd2 listen for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
+- **So since build 1cf456d9 it listens for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
   model's belief is shared out between them. The share heard right, from about 28 takes of each phrase in quiet, and
   twice that in the other two:
 

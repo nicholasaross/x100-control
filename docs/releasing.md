@@ -41,5 +41,6 @@ Ask Nick before you install a build.
   - If a build goes in at the same time, put that `sudo rsync` first in the install's command. That's one password, and
     one restart. It worked on 29 December.
 - **A new line for `listener.env` or `bridge.env` can go in the same way:** `sudo -v`, then `sudo tee -a` if the file
-  doesn't have it yet, then `sudo deploy/install.sh`. `EXTRA_PHRASES` went in like that on 29 December. When a
-  setting is there twice, the first one counts.
+  doesn't have it yet, then `sudo deploy/install.sh`. When a setting is there twice, the first one counts. So to change
+  one, first take the old line out, with `sudo sed -i "/^EXTRA_PHRASES=/d"`. That's how the phrases for HDMI 3 and 4
+  went in on 29 December, from a file copied over with the zip.

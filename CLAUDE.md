@@ -131,7 +131,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `e9ad9cd2`, since 29 December.
+The build on the Pi is `1cf456d9`, since 29 December.
 
 ## Working with Nick
 
@@ -163,12 +163,12 @@ The build on the Pi is `e9ad9cd2`, since 29 December.
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
   standby.
-- **Switching inputs by voice works with the projector on,** for HDMI 1 and 2 (29 December). Still to try, once a build
-  after e9ad9cd2 is on the Pi:
-  - HDMI 3 and 4: that build knows their codes, but they need phrases in `EXTRA_PHRASES` (README.md, More commands).
-  - From standby. The listener missed all 5 tries, so nobody has heard "Righto. It'll switch over in about a minute."
-    That build should hear them better, but why it missed them isn't certain (`docs/listener.md`). If it still does, its
-    log now says how loud each was.
+- **Switching inputs by voice works with the projector on,** for HDMI 1 and 2 (29 December). Still to try, now that
+  build 1cf456d9 is on the Pi:
+  - HDMI 3 and 4. It knows their codes, and `listener.env` has their phrases.
+  - From standby. The build before missed all 5 tries, so nobody has heard "Righto. It'll switch over in about a
+    minute." This one should hear them better, but why it missed them isn't certain (`docs/listener.md`). If it still
+    does, its log says how loud each was.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
