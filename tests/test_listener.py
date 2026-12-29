@@ -380,10 +380,21 @@ def test_words_that_sound_alike_are_listened_for_in_each_spelling():
     """The model wrote the "two" of "switch to HDMI two" as TOO or TO for most voices, and that didn't count."""
     assert spellings("PROJECTOR ON") == ["PROJECTOR ON"]
     assert spellings("VOLUME THREE") == ["VOLUME THREE", "VOLUME FREE"]
-    ways = spellings("SWITCH TO HDMI TWO")
-    assert ways[0] == "SWITCH TO HDMI TWO" and len(ways) == len(set(ways)) == 12
-    assert {"SWITCH TO HDMI TOO", "SWITCH TO HDMI TO", "SWITCH TO HDM I TWO", "SWITCH TO AGE DMI TOO"} < set(ways)
+    ways = spellings("PROJECTOR HDMI TWO")
+    assert ways[0] == "PROJECTOR HDMI TWO" and len(ways) == len(set(ways)) == 21
+    assert {"PROJECTOR HDMI TOO", "PROJECTOR HDMI TO", "PROJECTOR HDM I TWO", "PROJECTOR AGE DMI TOO"} < set(ways)
+    assert {"PROJECTOR HM I TWO", "PROJECTOR AGE MY TOO", "PROJECTOR H MI TO"} < set(ways)  # as it writes Nick's
     assert all(len(spellings(p.text)) == 1 for p in build_phrases())  # nothing changes for on, off and restart
+
+
+def test_part_of_switch_to_is_enough_before_hdmi():
+    """From across the room, the model wrote Nick's "switch to" as SWISH THE, SWEET or SO IT'S TO."""
+    ways = spellings("SWITCH TO HDMI TWO")
+    assert ways[0] == "SWITCH TO HDMI TWO" and len(ways) == len(set(ways)) == 84
+    assert {"SWITCH TO HM I TOO", "SWITCH HDMI TWO", "SWISH HM I TOO", "TO AGE MY TWO"} < set(ways)
+    # but not none of it: "Hmm, I won" is talk. Nor before another word: so is "to the channel".
+    assert all(way.split()[0] in ("SWITCH", "SWISH", "TO") for way in ways)
+    assert spellings("SWITCH TO CHANNEL ONE") == ["SWITCH TO CHANNEL ONE", "SWITCH TO CHANNEL WON"]
 
 
 @pytest.fixture
@@ -410,7 +421,7 @@ def keyword_lines(tmp_path, monkeypatch):
         path = paths.kws(name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            words = "PROJECTOR ON OFF TURN THE SWITCH TO RESTART REBOOT HDMI HDM I AGE DMI DM TWO TOO"
+            words = "PROJECTOR ON OFF TURN THE SWITCH SWISH TO RESTART REBOOT HDMI HDM I AGE DMI DM HM H MI MY TWO TOO"
             fh.write("\n".join(f"{word} 1" for word in words.split()))
 
     def lines(phrases, **settings):
