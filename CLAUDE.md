@@ -24,7 +24,7 @@ traces on Nick's projector. Don't relax any of them without a new trace showing 
 Nick first.
 
 - **Its power query always answers "on", even in standby.** In standby, volume and mute answer, but input
-  doesn't. While it starts, for 30 to 70 s, only the power query answers.
+  doesn't. While it starts, for 30 to 76 s, only the power query answers.
 - **After its mains power returns, ask it nothing but the power query until it has booted.** Any other question
   in the first half minute hangs it. The bridge leaves it alone for `X100_POWER_UP_QUIET_SECONDS`: 300 s, and
   60 s on Nick's Pi. No question sooner than 60 s is known to be safe.
@@ -160,15 +160,13 @@ The build on the Pi is `1cf456d9`, since 29 December.
 
 ## Open items (as of 2026-12-29)
 
-- **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
-  bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
-  standby.
-- **Switching inputs by voice works with the projector on,** for HDMI 1 and 2 (29 December). Still to try, now that
-  build 1cf456d9 is on the Pi:
-  - HDMI 3 and 4. It knows their codes, and `listener.env` has their phrases.
-  - From standby. The build before missed all 5 tries, so nobody has heard "Righto. It'll switch over in about a
-    minute." This one should hear them better, but why it missed them isn't certain (`docs/listener.md`). If it still
-    does, its log says how loud each was.
+- **Two of the power fixes of 28 and 29 December have been seen on the real projector** (`docs/history.md`): the bridge
+  started in standby and asked it nothing, and an input asked for from standby waited until it took commands. The rest
+  are for rare faults.
+- **Jarvis misses too many of the commands to switch inputs:** 7 of 11 on 29 December, with build 1cf456d9, and it never
+  caught "four". Once caught, they work, from standby too. "HDMI" is a hard word for the model, above all in British
+  voices. "Switch to channel two" did far better with computer voices (`docs/listener.md`). Next: a recording of
+  Nick's own voice, if he agrees, to tune it on.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9

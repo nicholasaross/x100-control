@@ -119,7 +119,20 @@ All dates are in 2026.
     and off lost only 4 to 7 points. But the log doesn't show it. 3 of the 5 misses were loud enough to need no boost,
     and neither of the 2 it caught, which is too few to go by. On, off and restart were caught 6 times that day with
     no boost.
-- **So since build 1cf456d9 it listens for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
+- **His second try, with build 1cf456d9, that afternoon:**
+  - From standby, "switch to HDMI two" worked first time. He heard "Righto…", and it switched 91 s after the "on", as
+    the start was a slow one ([bridge.md](bridge.md)). With it on, "one" worked twice, and "three" once.
+  - But it caught only 4 of the 11 commands it woke for, and never "four".
+  - The Pi kept up: 30 ms a frame, as before. And mostly he wasn't too loud for the mic: what it missed peaked at -11,
+    -3, -5, -4, 0, -1 and -5 dB.
+  - He says it fast, in one go. Those it caught came 1.5 to 2.2 s after the wake word. The 28 voices, made to do the
+    same, got 78% in quiet, not 95%. He got far less.
+- **"HDMI" is a hard word for this model,** above all in British voices. It writes "HD MY", "WHICH DEAR MY" (for
+  "haitch") or "EACH DAY IN MY". Said fast by 12 voices, 8 of them British, in quiet and over a fan's noise, "switch to
+  HDMI two" and "four" were caught 64 times in 91. "Switch to channel two" and "four" were caught 79 times in 87.
+  "Input" (63 of 87), "source" and "number" were no better than "HDMI".
+  - Next: a recording of his own voice, if he agrees, to tune it on that instead of computer voices.
+- **Since build 1cf456d9 it listens for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
   model's belief is shared out between them. The share heard right, from about 28 takes of each phrase in quiet, and
   twice that in the other two:
 

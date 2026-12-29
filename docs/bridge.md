@@ -178,7 +178,7 @@ All dates are in 2026.
   - A start by its remote is seen from the watts, and starts the 120 s hold.
   - **A command that comes while it starts waits until the projector takes commands,** since 28 December. By
     the watts it's on about 17 s after the start, but it answers only the power query until 40 to 43 s (67 s
-    once). So "projector HDMI two" from standby sent the input at 32 s, and it was always lost.
+    once, and 76 s on 29 December). So "projector HDMI two" from standby sent the input at 32 s, and it was always lost.
     - From about 32 s, it's asked about its input every 2 s until it answers, which does no harm as it starts.
       The command follows 15 s later (`settle_seconds`), at about 57 s.
     - If it answers the first time it's asked, it's taken to have done so since 45 s (`start_answers_seconds`),
