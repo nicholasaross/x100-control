@@ -130,7 +130,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `b36ad2db`, since 29 December.
+The build on the Pi is `e9ad9cd2`, since 29 December.
 
 ## Working with Nick
 
@@ -162,9 +162,9 @@ The build on the Pi is `b36ad2db`, since 29 December.
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
   standby.
-- **Switching inputs by voice isn't on the Pi yet.** Nick asked for it on 29 December. It needs a build with the
-  `queued_input` reply and the thank-you, and `EXTRA_PHRASES` in `listener.env` (README.md, More commands). It hasn't
-  been tried on the real projector: first with it on, then from standby.
+- **Switching inputs by voice hasn't been tried on the real projector.** It's been on the Pi since 29 December: "switch
+  to HDMI one" and "switch to HDMI two". First with the projector on, then from standby. If "two" goes to the wrong
+  input, its code (0x07) is wrong: it's only from ViewSonic's documents. `x100ctl learn-inputs` finds the right one.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9

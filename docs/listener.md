@@ -95,7 +95,8 @@ All dates are in 2026.
 
 ## Phrases for inputs
 
-- **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). That hasn't been tried on the real
+- **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). Nick's `listener.env` has had "switch to
+  HDMI one" and "two", and "projector HDMI one" and "two", since build e9ad9cd2 on 29 December. Not tried on the real
   projector yet, and the code for HDMI 2 (0x07) is only from ViewSonic's documents.
 - **"Switch to HDMI one" and "switch to HDMI two" are the ones to say.** Tried on 29 December on the Mac, with 28 of its
   voices, the real models and the default settings. How many were heard right, of the 28 (or of 27, for some over the
