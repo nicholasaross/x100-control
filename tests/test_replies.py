@@ -35,6 +35,7 @@ from .test_power_quirks import ON, POWER_CUT, bridge, wait_for  # noqa: E402
 OFF = [{"op": "power", "value": "OFF"}]
 TOKEN = "0123456789abcdef0123456789abcdef"
 RATE = 22050
+HDMI = [{"op": "input", "value": "HDMI 2"}]
 
 
 def stand_in(text, speed, f0=120.0):
@@ -78,7 +79,12 @@ def test_the_bridge_says_in_a_word_why_it_refused():
     (Result(True, deferred=True), OFF, "queued_off"),
     (Result(True, deferred=True), ON, "queued_on"),
     (Result(True, deferred=True, reason="queued_on_held"), ON, "queued_on_held"),
-    (Result(True, deferred=True), [{"op": "input", "value": "HDMI 2"}], "queued"),
+    (Result(True), HDMI, "ok"),
+    (Result(True, deferred=True), HDMI, "queued_input"),
+    (Result(True, deferred=True), ON + HDMI, "queued_input"),  # one phrase for both: the input waits longest
+    (Result(True, deferred=True, reason="queued_on_held"), HDMI, "queued_on_held"),  # it isn't coming on yet
+    (Result(False, "NOT_IN_OPERATION", "restarting", reason="restart_busy"), HDMI, "restart_busy"),
+    (Result(True, deferred=True), [{"op": "volume", "value": 10}], "queued"),
     (Result(False, "ENDPOINT_UNREACHABLE", "plug off", reason="plug_off"), ON, "plug_off"),
     (Result(False, "ENDPOINT_UNREACHABLE", "an older bridge"), ON, "unreachable"),
     (Result(False, "BRIDGE_UNREACHABLE", "refused"), ON, "bridge_down"),
@@ -96,6 +102,23 @@ def test_the_bridge_says_in_a_word_why_it_refused():
 ])
 def test_what_the_listener_says_for_each_answer(result, ops, said):
     assert reply_for(result, ops) == said
+
+
+def test_an_input_asked_for_in_standby_is_answered_out_loud_as_it_waits():
+    """The projector comes on first, and takes no commands for most of a minute. Once it's on, an input is switched
+    there and then, and gets the two rising notes, or a thank-you (test_greetings.py)."""
+    assert LINES["queued_input"] == "Righto. It'll switch over in about a minute."
+    with MockServer(warmup=1.2, cooldown=0.4, quirks=True) as srv:
+        core = bridge(srv)
+        try:
+            with LocalApi(core, "127.0.0.1:0", TOKEN, timeout=8) as api:
+                client = BridgeClient(api.url, TOKEN, timeout=10)
+                assert reply_for(client.command(HDMI), HDMI) == "queued_input"
+                assert srv.state.source == 0x03
+                assert wait_for(lambda: srv.state.source == 0x07, limit=8)
+                assert reply_for(client.command(HDMI), HDMI) == "ok"
+        finally:
+            core.stop()
 
 
 def test_a_long_wait_after_a_power_cut_gets_a_few_minutes_and_its_last_90_s_a_minute():
@@ -129,6 +152,7 @@ def test_without_its_clip_a_reply_plays_the_chime_it_stands_in_for():
     assert pick_sound("plug_off", {}, tones) is tones["fail"]
     assert pick_sound("queued_off", {}, tones) is tones["queued"]
     assert pick_sound("queued_on_held", {}, tones) is tones["queued"]
+    assert pick_sound("queued_input", {}, tones) is tones["queued"]
     assert pick_sound("ok", {"plug_off": clip}, tones) is tones["ok"]
     assert chime_for("unclear") == "unclear" and chime_for("anything_else") == "fail"
     # A restart under way is accepted, and waits: the level notes. One that can't be done: the falling notes.

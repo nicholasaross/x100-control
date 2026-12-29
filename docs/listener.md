@@ -35,14 +35,18 @@ All dates are in 2026.
 ## Greetings
 
 - **Greetings (`greetings.py`) stand in for the two rising notes:** a hello for "projector on" and a goodbye for
-  "projector off", in Japanese, by the time of day. Agreed with Nick on 28 December 2026.
-  - Only for a plain "ok" to a power command: done, there and then (or nothing to do, as it's on already). An "off"
-    that waits still gets "Righto…", and no goodbye when it goes out, as the listener isn't told.
+  "projector off", in Japanese, by the time of day. Agreed with Nick on 28 December 2026. And a thank-you for a
+  change of input, which he asked for on 29 December.
+  - Only for a plain "ok": done, there and then (or nothing to do, as it's on already). An "off" or an input that waits
+    still gets "Righto…", and nothing when it goes out, as the listener isn't told.
+  - For an input, "ok" is the projector accepting the command. The bridge doesn't ask it afterwards which input it's on,
+    or know if there's a picture.
   - `greetings/` in Nick's checkout holds the clips, `SOURCE.md` (where they came from, and their terms) and
     `greetings.csv` (when each plays). **Git ignores the folder,** as this repo is public and the clips may not be
     shareable. README.md's table of them, with the credit to the artist, repeats the times: change both.
   - "Thank you very much" is for `any` time: 33% of the time it plays in place of either (`ANY_TIME_CHANCE`), as he
-    asked.
+    asked. For a change of input it plays every time. That goes for any clip whose type is `either` and time is `any`,
+    so his `greetings.csv` could stay as it was.
   - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
     there apart from the zip ([releasing.md](releasing.md)). The listener reads them as it starts.
   - They're made equally loud, with the highest peak among them where the spoken replies' is. At matching peaks they
@@ -84,8 +88,33 @@ All dates are in 2026.
     voice first (80 MB, checksummed, unpacked only inside its own folder). They're named by a hash
     of the line, voice and effect, so changing any of them makes fresh clips at the next install.
   - A reply with no clip plays its chime. `REPLIES=chimes` turns the voice off.
+  - An input that has to wait, as from standby, gets "Righto. It'll switch over in about a minute." Nick asked for it
+    on 29 December. Before, it got the two level notes, as a volume or a mute that waits still does.
   - Speech peaks at twice `CHIME_VOLUME`, as it sounds quieter than a tone at the same peak. Asked about
     the loudness too on 27 December, Nick said it sounds right.
+
+## Phrases for inputs
+
+- **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). That hasn't been tried on the real
+  projector yet, and the code for HDMI 2 (0x07) is only from ViewSonic's documents.
+- **"Switch to HDMI one" and "switch to HDMI two" are the ones to say.** Tried on 29 December on the Mac, with 28 of its
+  voices, the real models and the default settings. How many were heard right, of the 28 (or of 27, for some over the
+  noise, as one didn't wake it):
+
+  | Said | In quiet | Over noise, 20 dB down |
+  |---|---|---|
+  | "switch to HDMI one", "… two" | 25, 25 | 21, 12 |
+  | "projector HDMI one", "… two" | 26, 22 | 20, 15 |
+  | "projector input one", "… two" | 17, 17 | 13, 10 |
+  | "projector on", "projector off" | 26, 26 | 25, 24 |
+  | "turn on the projector", "turn off …" | 26, 28 | 16, 26 |
+
+  - "Projector HDMI two" was taken for "projector off" once in quiet, and once over noise.
+  - The phrases for inputs make next to no difference to on and off. Without them the last two rows are the same, but
+    for "projector on" over the noise: 26, not 25.
+  - With just "HDMI one" and "HDMI two" in the settings, to catch any wording, they were heard far less. And "projector
+    HDMI one" was taken for "projector on" 5 times in 28.
+  - Spelling it out ("H D M I"), or `KWS_BOOST=2.5`, was no better.
 
 ## Speed, and the engines
 

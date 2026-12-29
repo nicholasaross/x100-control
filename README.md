@@ -54,8 +54,8 @@ More phrases (inputs, mute, volume) are one line of settings each: see [More com
 ### Greetings
 
 With voice clips, "projector on" can get a hello and "projector off" a goodbye, by the time of day, in place of the
-two rising notes. Everything else sounds as before: an "off" that has to wait still gets "Righto…", and no goodbye
-later.
+two rising notes. A [change of input](#more-commands) can get a thank-you. Everything else sounds as before: an "off"
+or an input that has to wait still gets "Righto…", and nothing more when it's done.
 
 The clips used here are by the voice artist **[Maya Hinanogi](https://hinanogimaya.com/) (雛乃木まや)**, whose
 [free voice clips](https://hinanogimaya.com/download/) anyone may use, commercially or not. Credit isn't required,
@@ -69,7 +69,7 @@ but the site says it's very welcome. Thank you!
 | off | 05:00 | いってらっしゃい (itterasshai) | Have a good day (said to someone heading out) | [voice-itterassyai-akarume.wav](https://hinanogimaya.com/2844/) |
 | off | 11:00 | また明日 (mata ashita) | See you tomorrow | [voice-mata-ashita-akarume.wav](https://hinanogimaya.com/2986/) |
 | off | 21:00 | お休みなさい (oyasuminasai) | Good night | [voice-oyasuminasai-akarume.wav](https://hinanogimaya.com/753/) |
-| on or off | any time, 33% of the time | ありがとうございます！ (arigatou gozaimasu) | Thank you very much | [voice-arigatou-gozaimasu-akarume.wav](https://hinanogimaya.com/624/) |
+| on or off, 33% of the time; a change of input, every time | any time | ありがとうございます！ (arigatou gozaimasu) | Thank you very much | [voice-arigatou-gozaimasu-akarume.wav](https://hinanogimaya.com/624/) |
 
 Each one links to its page on the artist's site, to hear it and download it. The clips aren't in this repo, as the
 site doesn't say whether they may be passed on. The copies used here are changed a little: the silence is trimmed,
@@ -90,7 +90,8 @@ thanks.wav,Thank you,either,any
 * `type` is `greeting` (for "on"), `goodbye` (for "off") or `either`.
 * A clip plays from its `play_from` until the next of its type starts, past midnight too. The time is the Pi's own
   (`timedatectl` shows it, with its time zone).
-* One with `any` there plays 33% of the time, whatever the hour, in place of the one for the time of day.
+* One with `any` there plays 33% of the time, whatever the hour, in place of the one for the time of day. If its
+  `type` is `either`, it's also what plays for a change of input, every time.
 
 Then copy the folder to the Pi, and from there to where the listener can read it. This is also how to change a clip
 or a time later. Upgrades keep them.
@@ -284,15 +285,23 @@ settings using `x100-listener --env-file listener.env --wav clips/<file>.wav` (n
 
 Add phrases in `listener.env` with `EXTRA_PHRASES`, numbers written as words. The ops are the
 bridge's: `power`, `input` (an input name, after `learn-inputs`), `volume` (0–50), `volume_delta`,
-`mute`, `key` (a remote key code):
+`mute`, `key` (a remote key code). For example, on one line:
 
 ```
-EXTRA_PHRASES={"projector HDMI one": [{"op": "input", "value": "HDMI 1"}], "projector HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector mute": [{"op": "mute", "value": true}], "projector unmute": [{"op": "mute", "value": false}], "projector louder": [{"op": "volume_delta", "value": 3}], "projector quieter": [{"op": "volume_delta", "value": -3}]}
+EXTRA_PHRASES={"switch to HDMI one": [{"op": "input", "value": "HDMI 1"}], "switch to HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector HDMI one": [{"op": "input", "value": "HDMI 1"}], "projector HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector mute": [{"op": "mute", "value": true}], "projector unmute": [{"op": "mute", "value": false}], "projector louder": [{"op": "volume_delta", "value": 3}], "projector quieter": [{"op": "volume_delta", "value": -3}]}
 ```
 
-"Hey Jarvis, projector HDMI two" from standby turns the projector on, waits for it to warm up and
-then switches input. Extra phrases weren't part of the accuracy tests below, so try each with
-`--test-mic`; phrases that sound alike ("one" and "on") are best avoided.
+Then restart the listener: `sudo systemctl restart x100-listener`.
+
+With the projector on, "Hey Jarvis, switch to HDMI two" switches there and then. You hear the two rising
+notes, or a [thank-you](#greetings) if you have a clip for it: the projector accepted the command, whether or
+not there's a picture on that input. From standby it says "Righto. It'll switch over in about a minute.",
+turns the projector on, and switches once it has warmed up.
+
+"Switch to HDMI two" works better than "projector HDMI two". Of 28 of macOS's voices, 25 were heard
+saying the first. Only 22 were with the second, and another was taken for "projector off". Don't shorten it
+to "HDMI two", which did far worse. The other phrases here haven't been tried, so try each with `--test-mic`.
+Phrases that sound alike ("one" and "on") are best avoided.
 
 ---
 
