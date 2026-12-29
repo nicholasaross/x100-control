@@ -82,9 +82,9 @@ Each build's commit has the tag `build-<id>`.
 
 Found in a review of the code, and fixed the same day with Nick's OK. Only the first is known to have happened on the real
 projector, as it did every time. The others were shown in the simulator. The fixes are in build b36ad2db. The first was
-seen as it was installed: the bridge started in standby, and asked the projector nothing. The others haven't been tried on
-the real one yet. The fourth can't come up in Nick's house, as his `listener.env` has no phrases for inputs
-(`EXTRA_PHRASES`). [bridge.md](bridge.md) says what the bridge does now.
+seen as it was installed: the bridge started in standby, and asked the projector nothing before the "on" that started it
+14 minutes later. The others haven't been tried on the real one yet. The fourth can't come up in Nick's house, as his
+`listener.env` has no phrases for inputs (`EXTRA_PHRASES`). [bridge.md](bridge.md) says what the bridge does now.
 
 1. **It questioned the projector in standby** as the bridge started, and after every power cut, though the plug's watts
    already said it was in standby. The first of the two hangs since 17 November came in a standby with such a reading.

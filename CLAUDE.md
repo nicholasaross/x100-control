@@ -159,13 +159,12 @@ The build on the Pi is `b36ad2db`, since 29 December.
 
 ## Open items (as of 2026-12-29)
 
-- **Nick is to say whether the greetings are as loud as the gruff voice.** They've been on the Pi since 29 December.
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
   standby. That needs `EXTRA_PHRASES` in `listener.env`, which Nick's doesn't have, so Jarvis knows only on, off and
   restart.
-- **Nor has the fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, been tried on the
-  Pi. `docs/listener.md` says how.
+- **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
+  Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
