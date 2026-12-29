@@ -149,8 +149,8 @@ All dates are in 2026.
     sets off about 46 false wakes a day, and an input asked for in standby turns the projector on.
   - **"Switch to channel two"** is safer, but it caught only 40 of his 52. So it's no better than "HDMI" now.
   - With part of "switch to", none of 4,061 bits of ordinary talk was taken for an input. In talk made of little but
-    "hmm, I", "to him, I" and "at that age my", 66 of 2,101 were. It takes a false wake just before as well, so it should
-    be very rare. If the input ever changes by itself, look here first.
+    "hmm, I", "to him, I" and "at that age my", 66 of 2,101 were. It takes a false wake just before as well, so it
+    should be very rare. If the input ever changes by itself, look here first.
 - **"HDMI" is a hard word for this model,** above all in British voices. It writes "HD MY", "WHICH DEAR MY" (for
   "haitch") or "EACH DAY IN MY". Said fast by 12 voices, 8 of them British, in quiet and over a fan's noise, "switch to
   HDMI two" and "four" were caught 64 times in 91. "Switch to channel two" and "four" were caught 79 times in 87.
