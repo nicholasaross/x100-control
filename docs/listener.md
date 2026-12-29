@@ -107,34 +107,57 @@ All dates are in 2026.
   - With the projector on, "switch to HDMI two" and then "one" worked first time, with the thank-you.
   - "HDMI three" got no answer. It had no phrase, and the bridge didn't know its code.
   - From standby, "switch to HDMI two" got no answer 5 times. It woke each time, but caught no command, so nothing
-    reached the bridge. What happens from standby is still to be seen.
+    reached the bridge.
   - Later it woke 3 more times and caught nothing. Two of those were probably "projector on", as the next try, "turn on
     the projector", worked. So it wasn't stuck. On the Mac, his whole sequence in one go gave each of 28 voices the same
     answer to "two" after the "off" as before it.
-- **Why it missed them isn't certain,** as no recordings are kept. The same 28 voices point to one likely cause, and
-  one possible one:
-  - **Likely: it hears letters, not meanings.** Asked to write down "HDMI two", the model mostly put "TOO" or "TO", and
-    only "TWO" counted. "HDMI" itself came out as "HDM I" or "AGE DMI".
-  - **Possible: he was too loud.** Distorted by being 12 dB too loud, "switch to HDMI …" went from 88% heard to 69%. On
-    and off lost only 4 to 7 points. But the log doesn't show it. 3 of the 5 misses were loud enough to need no boost,
-    and neither of the 2 it caught, which is too few to go by. On, off and restart were caught 6 times that day with
-    no boost.
+- **It hears letters, not meanings.** Asked to write down "HDMI two", the model mostly put "TOO" or "TO" for the 28
+  voices, and only "TWO" counted. "HDMI" itself came out as "HDM I" or "AGE DMI".
 - **His second try, with build 1cf456d9, that afternoon:**
   - From standby, "switch to HDMI two" worked first time. He heard "Righto…", and it switched 91 s after the "on", as
     the start was a slow one ([bridge.md](bridge.md)). With it on, "one" worked twice, and "three" once.
   - But it caught only 4 of the 11 commands it woke for, and never "four".
-  - The Pi kept up: 30 ms a frame, as before. And mostly he wasn't too loud for the mic: what it missed peaked at -11,
-    -3, -5, -4, 0, -1 and -5 dB.
+  - The Pi kept up: 30 ms a frame, as before.
   - He says it fast, in one go. Those it caught came 1.5 to 2.2 s after the wake word. The 28 voices, made to do the
     same, got 78% in quiet, not 95%. He got far less.
+- **So he recorded himself,** that afternoon: 24 commands, from around the room, through the Jabra. The recording isn't
+  in the repo, and won't be kept.
+  - Every "Hey Jarvis" woke it. But of his four "switch to HDMI …"s, 1cf456d9 caught only "three".
+  - He wasn't too loud: nothing reached full scale.
+  - The model doesn't hear the D in his "HDMI". It wrote "HM I", "AGE MY", "H MIT" or "EACH TO MY".
+  - From further away, it lost his "switch to" as well: "SWISH THE", "SWEET", "SO IT'S TO" or "SWITCHED HER".
+- **The build after 1cf456d9 is tuned on that** (`SOUNDS_LIKE`): three more spellings of "HDMI", and before "HDMI", part
+  of "switch to" is enough ("switch", "swish" or "to"). To test it on more than four commands, 14 of his openings were
+  each joined to his "HDMI one" to "four". 1cf456d9 catches 41% of those, about what he found:
+
+  | His commands | 1cf456d9 | The next build |
+  |---|---|---|
+  | "switch to HDMI …", as he said it (four, each starting at 4 points in a frame) | 7 of 16 | 16 of 16 |
+  | the same with his other openings | 91 of 224 | 204 of 224 |
+  | those, over noise 12 dB down | 51 of 224 | 159 of 224 |
+  | those, in an echoing room | 43 of 224 | 175 of 224 |
+  | on and off, as said, faster, over noise and in the echoing room | 22 of 24 | 22 of 24 |
+
+  - Expect a little less than that in use. The spellings came from the same four "HDMI"s that they're tested on.
+  - 10 of 720 went to the wrong input: "three" was taken for "four" 9 times, and for "two" once.
+  - The 28 voices gained 2 or 3 points. On, off and restart are listened for just as before, and on and off scored the
+    same.
+  - It takes the spotter no longer on the Mac, with 325 spellings rather than 82.
+- **Why it doesn't listen for less than that.** A short phrase seems to get through on its first word alone:
+  - **Just "HDMI two":** "HM I" is also "hmm, I". "Hmm, I won" set it off.
+  - **Just "channel two":** 65 of his 68 were caught. But so were 604 of 831 bits of talk with "channel" in it. Talk
+    sets off about 46 false wakes a day, and an input asked for in standby turns the projector on.
+  - **"Switch to channel two"** is safer, but it caught only 40 of his 52. So it's no better than "HDMI" now.
+  - With part of "switch to", none of 4,061 bits of ordinary talk was taken for an input. In talk made of little but
+    "hmm, I", "to him, I" and "at that age my", 66 of 2,101 were. It takes a false wake just before as well, so it should
+    be very rare. If the input ever changes by itself, look here first.
 - **"HDMI" is a hard word for this model,** above all in British voices. It writes "HD MY", "WHICH DEAR MY" (for
   "haitch") or "EACH DAY IN MY". Said fast by 12 voices, 8 of them British, in quiet and over a fan's noise, "switch to
   HDMI two" and "four" were caught 64 times in 91. "Switch to channel two" and "four" were caught 79 times in 87.
   "Input" (63 of 87), "source" and "number" were no better than "HDMI".
-  - Next: a recording of his own voice, if he agrees, to tune it on that instead of computer voices.
 - **Since build 1cf456d9 it listens for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
-  model's belief is shared out between them. The share heard right, from about 28 takes of each phrase in quiet, and
-  twice that in the other two:
+  model's belief is shared out between them. The share of the 28 voices heard right before it and with it, from about 28
+  takes of each phrase in quiet, and twice that in the other two:
 
   | Said | In quiet | Over noise, 20 dB down | Across an echoing room |
   |---|---|---|---|
@@ -146,7 +169,7 @@ All dates are in 2026.
 
   - On, off and restart are listened for exactly as before, and all ten of their phrases scored the same with and
     without the new spellings.
-  - 12 dB too loud, "switch to HDMI …" now gets 88%, not 69%.
+  - Distorted by being 12 dB too loud, "switch to HDMI …" gets 88%, not 69%. On and off lose only 4 to 7 points.
   - In 42 minutes of ordinary talk, as if "Hey Jarvis" had just been heard, 23 bits were taken for a command, against 22
     before. All were "projector off", from one passage about a projector and turning a light off. None was an input.
   - A wider search (`KWS_PATHS=8` or more) caught a few more still. But it also took more talk for "off" (38 bits, not

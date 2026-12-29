@@ -163,10 +163,9 @@ The build on the Pi is `1cf456d9`, since 29 December.
 - **Two of the power fixes of 28 and 29 December have been seen on the real projector** (`docs/history.md`): the bridge
   started in standby and asked it nothing, and an input asked for from standby waited until it took commands. The rest
   are for rare faults.
-- **Jarvis misses too many of the commands to switch inputs:** 7 of 11 on 29 December, with build 1cf456d9, and it never
-  caught "four". Once caught, they work, from standby too. "HDMI" is a hard word for the model, above all in British
-  voices. "Switch to channel two" did far better with computer voices (`docs/listener.md`). Next: a recording of
-  Nick's own voice, if he agrees, to tune it on.
+- **Switching inputs by voice has still to be tried with the build after 1cf456d9.** That one caught only 4 of Nick's
+  11 tries on 29 December. The next is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made
+  from it, against 41%. "Switch to HDMI two" is what to say.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
