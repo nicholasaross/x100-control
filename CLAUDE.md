@@ -35,7 +35,7 @@ Nick first.
   standby. With `X100_PLUG_STATE` the bridge goes by the plug's watts instead: about 150 W on, 12 W in standby.
   Keep that on, and the plug's readings fresh.
 - **Never resend "on".** Hung, it acknowledges "on" but doesn't start. Two seconds after an "on", volume still
-  answering means it's still in standby.
+  answering means it's still in standby. If the answer to "on" or "off" is lost, find out what it did instead.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
 - **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status`, `probe` and plain `trace`
   included. So does `x100-bridge --check`. While the projector may be booting, use only `x100ctl listen`,
@@ -160,6 +160,10 @@ The build on the Pi is `96c840f8`, since 27 December.
 - **The greetings aren't on the Pi yet,** and nobody has heard them on the Jabra. They need a build with
   `greetings.py`, and then the clips (`docs/releasing.md`). Then Nick is to say whether they're as loud as the
   gruff voice.
+- **The five power fixes of 28 December aren't on the Pi yet** (`docs/history.md`). They need a new build and Nick's OK.
+  None has been tried on the real projector: an input asked for from standby is the one to try, as that never worked.
+  And look for the longest gap between the plug's readings (`x100-plug-recorder`): past 90 s, a command asks the
+  projector first, so gaps that long should be rare.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.

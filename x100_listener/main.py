@@ -521,7 +521,8 @@ def run_check(cfg: ListenerConfig) -> int:
         try:
             state = client.state()
             print(f"  token accepted; projector power {state.get('power')}, "
-                  f"{'reachable' if state.get('connected') else 'NOT reachable from the bridge'}")
+                  + ("reachable" if state.get("connected") else "NOT reachable from the bridge. If the bridge has only "
+                     "just started, that's normal: it can wait a minute for the projector's plug to say"))
         except Exception as exc:
             bad(f"token refused or state unavailable: {exc}")
     except Exception as exc:

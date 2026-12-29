@@ -53,7 +53,10 @@ Many of the tests measure real time. If one fails only now and then, find out wh
   the hold after a start, timed from the remote's start when the bridge's "on" didn't take, and from the
   latest start when it went off and on again. An "off" waiting out that hold is dropped once the projector
   has gone off some other way. An "on" after that waits too, rather than being taken for done: it's sent
-  once the hold is over, asks nothing meanwhile, and is dropped if the projector comes on first.
+  once the hold is over, asks nothing meanwhile, and is dropped if the projector comes on first. And five
+  faults found by reading the code, each shown and then prevented: questions put to a sleeping projector as
+  the bridge starts, timers forgotten when it restarts, an "on" or "off" sent twice when its answer is
+  lost, a command sent while it's still starting, and a plug that's out of touch answering for it.
 * `test_logging.py` – the log: the serial traffic in words, bytes sent unasked, what the plug's draw
   says the projector did (from the real readings of 9 to 17 November), the standby period lines and
   hangs, the daily totals, the reply the listener played, and the plug recorder.

@@ -91,7 +91,13 @@ class MockState:
     # Only its draw did. A serial "on" started it from there, as from any standby, all three times traced.
     cold_standby_after_power_up: bool = False
     cold: bool = False               # in that standby now
-    drop_replies: int = 0            # say nothing to this many requests (a missed reply)
+    drop_replies: int = 0            # say nothing to this many requests (a missed reply), and do nothing either
+    # Its answers to this many commands (not questions) don't get through, though it has done as it was told: lost
+    # on the way, or with one bit wrong.
+    lose_acks: int = 0
+    garble_acks: int = 0
+    # A guess, not seen in any trace: that a second "on" while it's starting hangs it.
+    hang_if_on_while_starting: bool = False
     # Once, while on, it didn't answer about its input in time (busy, perhaps with its menu open) but still
     # answered about volume and mute: a moment that looks just like standby.
     drop_input_replies: int = 0
@@ -120,7 +126,9 @@ class MockState:
             return
         if self.hung:
             return
-        if self.power == PowerState.OFF:
+        if self.power == PowerState.WARMING and self.hang_if_on_while_starting:
+            self.hung, self.power = True, PowerState.OFF
+        elif self.power == PowerState.OFF:
             self.power = PowerState.WARMING
             self.started = time.monotonic()
             self.until = self.started + self.warmup
@@ -197,7 +205,21 @@ def quirky_reply(state: MockState, write: bool, c1: int, c2: int) -> Optional[by
 
 
 def handle_frame(state: MockState, data: bytes) -> bytes:
-    """Return the projector's reply to one request frame (empty: it says nothing)."""
+    """Return the projector's reply to one request frame, as it arrives (empty: nothing does)."""
+    with state.lock:
+        reply = answer(state, data)
+        if reply and parse_frame(data).type == TYPE_WRITE:
+            if state.lose_acks > 0:
+                state.lose_acks -= 1
+                return SILENCE
+            if state.garble_acks > 0:
+                state.garble_acks -= 1
+                return reply[:-1] + bytes([reply[-1] ^ 0x40])
+        return reply
+
+
+def answer(state: MockState, data: bytes) -> bytes:
+    """What the projector does about one request frame, and says (empty: nothing)."""
     frame = parse_frame(data)
     with state.lock:
         if not state.powered:

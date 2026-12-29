@@ -77,6 +77,24 @@ Each build's commit has the tag `build-<id>`.
     experiment, and recommend it for an X100-4K. Making it the default when a plug is set is a
     possible next step.
 
+## Five faults found by reading the code, 28 December
+
+Found in a review of the code, and fixed the same day with Nick's OK. Only the first is known to have happened on the real
+projector, as it did every time. The others were shown in the simulator. The fixes haven't been tried on the real one yet.
+[bridge.md](bridge.md) says what the bridge does now.
+
+1. **It questioned the projector in standby** as the bridge started, and after every power cut, though the plug's watts
+   already said it was in standby. The first of the two hangs since 17 November came in a standby with such a reading.
+2. **It forgot its timers when it restarted.** An "off" could then go out within the 120 s after a start.
+3. **It sent "on" or "off" twice when an answer was lost.** One that came with a bit wrong got the caller no answer at all.
+4. **"Projector HDMI two" from standby never switched the input.** It was sent before the projector takes commands.
+5. **It went by the plug's last reading for 3 minutes after the plug had gone.** If its remote had switched the projector
+   off meanwhile, "on" got "ok" and nothing was sent.
+
+In 2,000 random evenings in the simulator, with Nick's settings and far more going wrong than in his house, the bridge put
+8,900 questions to a sleeping projector instead of 13,400. An "off" went out too soon after a start in none, instead of 8.
+What it still gets wrong there comes from a plug that's out of touch, or its remote pressed in the last few seconds.
+
 ## Other settled items
 
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't

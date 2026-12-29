@@ -51,7 +51,7 @@ start_bridge() {
   echo "Started the bridge. Its first lines:"
   sleep 10
   journalctl -u x100-bridge --since "$since" -o cat --no-pager \
-    | grep -E "running x100-control|X100_PLUG_BACKSTOP|backstop|able to switch|sign in|projector reachable|reading the projector's plug|telling on from standby|ERROR|WARNING" \
+    | grep -E "running x100-control|X100_PLUG_BACKSTOP|backstop|able to switch|sign in|projector reachable|the projector is [a-z ]* \(the plug|reading the projector's plug|telling on from standby|ERROR|WARNING" \
     | sed -E 's/^[0-9-]+ [0-9:,]+ //' || true
 }
 

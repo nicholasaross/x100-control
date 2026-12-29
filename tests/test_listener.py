@@ -635,7 +635,7 @@ def test_check_says_whether_the_bridge_runs_the_same_build(same, tmp_path, monke
     class Bridge(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             body = {"ok": True, "version": "2.0.1", "build": bridge_build} if self.path == "/healthz" else \
-                {"power": "OFF", "connected": True}
+                {"power": "OFF", "connected": same}
             data = json.dumps(body).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -666,7 +666,8 @@ def test_check_says_whether_the_bridge_runs_the_same_build(same, tmp_path, monke
         assert f"running the same build as this listener ({x100.BUILD})" in out
     else:
         assert f"NOTE: the bridge is on build 0ld0ld00, this listener on {x100.BUILD}" in out
-    assert "token accepted; projector power OFF, reachable" in out
+    assert "token accepted; projector power OFF, " + (
+        "reachable" if same else "NOT reachable from the bridge. If the bridge has only just started") in out
 
 
 def test_meter_and_levels():
