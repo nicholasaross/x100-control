@@ -25,7 +25,7 @@ listener = [
 ]
 # The optional Alexa link through your own AWS account (alexa/README.md).
 aws = ["paho-mqtt>=2.0"]
-test = ["pytest>=7", "jsonschema>=4", "amqtt>=0.11", "paho-mqtt>=2.0"]
+test = ["pytest>=7", "pytest-xdist>=3", "jsonschema>=4", "amqtt>=0.11", "paho-mqtt>=2.0"]
 
 [project.scripts]
 x100ctl = "x100.cli:main"

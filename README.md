@@ -608,6 +608,7 @@ tools/            check-pi-wheels.sh: checks every listener package has a 64-bit
 alexa/            the optional Alexa route: Lambda, CloudFormation, deploy and teardown scripts
 docs/             designs for review: plug-backstop.md (power-cycling a hung projector through its plug)
 tests/            see tests/README.md
+.github/          the checks GitHub runs on each pull request and on main: the linters and the tests
 Dockerfile, docker-compose.yml    the bridge in Docker, for the LAN layout
 ```
 
@@ -615,7 +616,7 @@ Dockerfile, docker-compose.yml    the bridge in Docker, for the LAN layout
 
 ```bash
 pip install -e '.[test]' numpy scipy     # Python 3.11, as on the Pi
-pytest
+pytest -n 12                             # 12 at a time: a bit over a minute
 ```
 
 This covers:
