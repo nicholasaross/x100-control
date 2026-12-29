@@ -44,12 +44,13 @@ class InputDef:
 
 
 def default_inputs() -> List[InputDef]:
-    """HDMI 1/2 codes are ViewSonic-documented; the rest are learned on your unit."""
+    """ViewSonic documents the codes for HDMI 1 and 2. An X100-4K gave 3 and 4, chosen with its remote
+    (docs/x100-4k.md). The rest are learned on your unit."""
     return [
         InputDef("HDMI 1", 0x03, "HDMI 1"),
         InputDef("HDMI 2", 0x07, "HDMI 2"),
-        InputDef("HDMI 3", None, "HDMI 3"),
-        InputDef("HDMI 4", None, "HDMI 4"),
+        InputDef("HDMI 3", 0x09, "HDMI 3"),
+        InputDef("HDMI 4", 0x0E, "HDMI 4"),
         InputDef("INPUT 1", None, "Computer In (VGA)", ["Computer", "PC"]),
         InputDef("MEDIA PLAYER", None, "Home screen / apps", ["Home", "Smart TV"]),
     ]

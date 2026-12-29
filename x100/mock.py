@@ -46,8 +46,8 @@ from .protocol import (
 
 log = logging.getLogger("x100.mock")
 
-# Mock-only source codes beyond the two ViewSonic documents. Your projector's
-# real codes may differ -- that's what `x100ctl learn-inputs` is for.
+# HDMI 1 to 4 are an X100-4K's own. The last two are the simulator's: your
+# projector's may differ -- that's what `x100ctl learn-inputs` is for.
 MOCK_SOURCES: Dict[int, str] = {
     0x03: "HDMI 1",
     0x07: "HDMI 2",

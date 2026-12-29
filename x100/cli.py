@@ -8,7 +8,7 @@ Examples::
     x100ctl input "HDMI 2"
     x100ctl volume 18        # or: volume +3 / volume -2
     x100ctl mute on
-    x100ctl learn-inputs     # discover HDMI 3/4, Computer In, Home codes
+    x100ctl learn-inputs     # discover the codes for Computer In, Home and any others
     x100ctl key 0x92         # experiment: does the LAN accept IR key codes?
     x100ctl raw "07 14 00 05 00 34 00 00 11 00 5E"
     x100ctl trace off        # turn it off, then log what it reports every second
@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name")
     sp = sub.add_parser("learn-inputs", help="discover the source codes your projector uses")
     sp.add_argument("--scan", action="store_true", help="also try codes 0x00-0x30 to find every accepted input")
-    sp.add_argument("--only", nargs="*", help="Alexa names to learn, e.g. 'HDMI 3' 'MEDIA PLAYER'")
+    sp.add_argument("--only", nargs="*", help="Alexa names to learn, e.g. 'INPUT 1' 'MEDIA PLAYER'")
     sp.add_argument("--settle", type=float, default=1.5, help="seconds to wait after each switch")
     sp = sub.add_parser("raw", help="send raw hex; a missing checksum byte is added with --checksum")
     sp.add_argument("hex")
@@ -496,23 +496,31 @@ def cmd_learn(args, proj: Projector, inputs: InputMap) -> int:
     changed = False
     for d in wanted:  # type: ignore[union-attr]
         current = f" (currently 0x{d.code:02X})" if d.code is not None else ""
-        answer = input(f"Switch to {d.label or d.alexa}{current}, then Enter: ").strip().lower()
-        if answer == "s":
-            continue
-        time.sleep(min(args.settle, 1.0))
-        code, cerr = try_call(proj.source)
-        if cerr:
-            print(f"  couldn't read the source: {cerr}")
-            continue
-        other = inputs.name_for_code(code)
-        if other and other != d.alexa:
-            print(f"  code 0x{code:02X} is already mapped to {other}; it will move to {d.alexa}")
-        inputs.set_code(d.alexa, code)
-        changed = True
-        print(f"  {d.alexa} = 0x{code:02X}")
+        ask = f"Switch to {d.label or d.alexa}{current}, then Enter: "
+        while True:
+            answer = input(ask).strip().lower()
+            if answer == "s":
+                break
+            time.sleep(min(args.settle, 1.0))
+            code, cerr = try_call(proj.source)
+            if cerr:
+                print(f"  couldn't read the source: {cerr}")
+                ask = "  Enter to try again, or 's' to skip: "
+                continue
+            other = inputs.name_for_code(code)
+            if other and other != d.alexa and answer != "m":  # not there yet, or it went back to one with a picture
+                print(f"  it says it's on {other} (0x{code:02X})")
+                ask = (f"  Switch to {d.label or d.alexa}, then Enter to try again. Or 's' to skip, "
+                       f"or 'm' if that code really is {d.alexa}'s: ")
+                continue
+            inputs.set_code(d.alexa, code)
+            changed = True
+            print(f"  {d.alexa} = 0x{code:02X}")
+            break
     if changed:
         inputs.save(args.inputs)
-        print(f"\nSaved {args.inputs}. Restart the bridge, then say \"Alexa, discover devices\".")
+        print(f"\nSaved {args.inputs}. The bridge reads it as it starts. With Alexa, then say "
+              "\"Alexa, discover devices\".")
     return 0
 
 
