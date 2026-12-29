@@ -37,9 +37,10 @@ Nick first.
 - **Never resend "on".** Hung, it acknowledges "on" but doesn't start. Two seconds after an "on", volume still
   answering means it's still in standby. If the answer to "on" or "off" is lost, find out what it did instead.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
-- **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status`, `probe` and plain `trace`
-  included. So does `x100-bridge --check`. While the projector may be booting, use only `x100ctl listen`,
-  which sends nothing, or `x100ctl trace --power-only`.
+- **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status` and plain `trace` included. So it
+  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. While it may be
+  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`. `x100ctl probe` and
+  `x100-bridge --check` are safe then too, but not in the build on the Pi now: up to 96c840f8, they ask everything.
 
 **Any change to power handling needs a test** in `tests/test_power_quirks.py` that first shows the hazard in the
 simulator (`x100/mock.py`, in quirks mode), then shows it prevented.
@@ -156,13 +157,14 @@ The build on the Pi is `96c840f8`, since 27 December.
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-28)
+## Open items (as of 2026-12-29)
 
 - **The greetings aren't on the Pi yet,** and nobody has heard them on the Jabra. They need a build with
   `greetings.py`, and then the clips (`docs/releasing.md`). Then Nick is to say whether they're as loud as the
   gruff voice.
-- **The five power fixes of 28 December aren't on the Pi yet** (`docs/history.md`). They need a new build and Nick's OK.
-  None has been tried on the real projector: an input asked for from standby is the one to try, as that never worked.
+- **The five power fixes of 28 December, and the four smaller ones of 29 December, aren't on the Pi yet**
+  (`docs/history.md`). They need a new build and Nick's OK. None has been tried on the real projector: an input asked
+  for from standby is the one to try, as that never worked.
   And look for the longest gap between the plug's readings (`x100-plug-recorder`): past 90 s, a command asks the
   projector first, so gaps that long should be rare.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9

@@ -56,7 +56,9 @@ Many of the tests measure real time. If one fails only now and then, find out wh
   once the hold is over, asks nothing meanwhile, and is dropped if the projector comes on first. And five
   faults found by reading the code, each shown and then prevented: questions put to a sleeping projector as
   the bridge starts, timers forgotten when it restarts, an "on" or "off" sent twice when its answer is
-  lost, a command sent while it's still starting, and a plug that's out of touch answering for it.
+  lost, a command sent while it's still starting, and a plug that's out of touch answering for it. And a
+  command that goes out after its caller has been told it failed. And `x100ctl` while it boots: what's safe
+  then, and that the rest sends nothing until it's told that the projector has had power for 5 minutes.
 * `test_logging.py` – the log: the serial traffic in words, bytes sent unasked, what the plug's draw
   says the projector did (from the real readings of 9 to 17 November), the standby period lines and
   hangs, the daily totals, the reply the listener played, and the plug recorder.
@@ -76,7 +78,8 @@ Many of the tests measure real time. If one fails only now and then, find out wh
   simulated projector), clips made equally loud, what's said about a clip or a `greetings.csv` that's no good, and
   the service playing one. The clips are made up, as real ones aren't in the repo. Needs numpy and scipy.
 * `test_local_api.py` – the bridge's HTTP API against the real core and the simulated projector: auth,
-  malformed requests, deferral, errors, timeouts, the ack going out before the state read-back, the
+  malformed requests, deferral, errors, timeouts (a command the bridge didn't get to in time is never
+  carried out, and one it had begun may be), the ack going out before the state read-back, the
   listener's client, and the real `x100-bridge` process in local-only mode.
 * `test_listener.py` – the listener's state machine with fake engines (wake → command → dispatch,
   timeouts, cooldown, pre-roll, chimes muting the mic, level matching, the wake word resting while the
@@ -87,6 +90,9 @@ Many of the tests measure real time. If one fails only now and then, find out wh
   settings. Skipped unless its models and voices are set up.
 * `test_lambda.py` – the optional Alexa route: directives through the Lambda, and full voice sessions
   (Lambda → fake IoT → real bridge → TCP → simulated projector).
+* `test_install.py` – two parts of `deploy/install.sh`, as they stand in the script: that an upgrade keeps
+  the settings, and the copies of them the plug's scripts make, and what it tells you to do next. Needs
+  bash, and rsync for the first.
 * `test_version.py` – `--version` on all three programs, and the release build ID: which files ship,
   that any change gives a new ID while your settings don't, and that the zip keeps the exec bits.
 * `test_mqtt_integration.py` – the real bridge process over MQTT, including mutual TLS with a client

@@ -45,7 +45,9 @@ class ListenerConfig:
     # bridge
     bridge_url: str = "http://127.0.0.1:8661"
     bridge_token: str = ""
-    bridge_timeout: float = 10.0       # "on" to an X100-4K is confirmed before the ack: ~3 s
+    # "on" to an X100-4K takes about 3 s, as the bridge sees it start before it answers. At its longest the bridge takes
+    # twice its LOCAL_API_TIMEOUT (10 s): waiting past that, the listener always hears what came of a command.
+    bridge_timeout: float = 25.0
     # models
     models_dir: str = "models"
     wake_model: str = "hey_jarvis_v0.1"
@@ -86,7 +88,7 @@ class ListenerConfig:
         return cls(
             bridge_url=os.environ.get("BRIDGE_URL", "http://127.0.0.1:8661").rstrip("/"),
             bridge_token=os.environ.get("BRIDGE_TOKEN", ""),
-            bridge_timeout=_float("BRIDGE_TIMEOUT", 10.0),
+            bridge_timeout=_float("BRIDGE_TIMEOUT", 25.0),
             models_dir=os.environ.get("MODELS_DIR", "models"),
             wake_model=os.environ.get("WAKE_MODEL", "hey_jarvis_v0.1"),
             mic_device=_opt("MIC_DEVICE"),

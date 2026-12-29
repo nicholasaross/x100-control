@@ -24,6 +24,7 @@ from x100_bridge.core import BridgeCore, Config
 from x100_bridge.local_api import MAX_BODY, ApiConfigError, LocalApi, check_settings, parse_bind
 from x100_bridge.main import check_config
 from x100_listener.client import BridgeClient
+from x100_listener.config import ListenerConfig
 
 from .test_bridge import make_inputs
 
@@ -209,13 +210,53 @@ def test_state_returns_the_snapshot(bridge, srv):
     assert [i["name"] for i in body["inputs"]] == ["HDMI 1", "HDMI 2", "HDMI 3", "MEDIA PLAYER"]
 
 
-def test_504_when_the_core_does_not_answer(srv):
-    core = make_core(srv)  # never started: nothing takes commands off the queue
+def test_504_when_the_core_does_not_get_to_it_and_then_it_never_does(srv):
+    core = make_core(srv)  # not started yet: nothing takes commands off the queue
     with LocalApi(core, "127.0.0.1:0", TOKEN, timeout=0.3) as api:
         started = time.monotonic()
         status, body, _ = command(api, ("power", "ON"))
-    assert status == 504 and body["code"] == "TIMEOUT"
-    assert time.monotonic() - started < 3
+        assert status == 504 and body["code"] == "TIMEOUT" and body["message"].endswith("nothing was sent")
+        assert time.monotonic() - started < 3
+        api.timeout = 8
+        core.start()
+        try:  # the next one is after it in the queue, so the bridge has been past it by the time this is answered
+            assert command(api, ("mute", True))[1]["code"] == "NOT_IN_OPERATION"
+            assert not [entry for entry in srv.state.log if entry.startswith("W")]
+            assert core.state.power == PowerState.OFF
+        finally:
+            core.stop()
+
+
+def test_504_says_when_a_command_may_still_go_through(srv):
+    core = make_core(srv)
+    begun, carry_on = threading.Event(), threading.Event()
+    real = core._apply
+
+    def slow(*args, **kwargs):
+        begun.set()
+        carry_on.wait(10)
+        return real(*args, **kwargs)
+
+    core._apply = slow
+    core.start()
+    try:
+        with LocalApi(core, "127.0.0.1:0", TOKEN, timeout=0.5) as api:
+            started = time.monotonic()
+            status, body, _ = command(api, ("power", "ON"))
+            assert begun.is_set() and status == 504 and body["code"] == "TIMEOUT"
+            assert body["message"].endswith("it may still go through") and time.monotonic() - started >= 1
+            carry_on.set()
+            assert wait_for(lambda: srv.state.power != PowerState.OFF)  # and so it does
+            assert command(api, ("power", "ON"))[1]["ok"]  # the late answer to the first one is nobody's
+    finally:
+        carry_on.set()
+        core.stop()
+
+
+def test_the_listener_waits_for_the_bridges_answer_at_its_slowest():
+    """Both used to wait 10 s, so the listener gave up just before the bridge could say it had timed out, and said that
+    it couldn't reach the bridge."""
+    assert ListenerConfig().bridge_timeout > 2 * Config().local_api_timeout
 
 
 def test_the_ack_goes_out_before_the_state_is_read_back(srv):

@@ -14,8 +14,9 @@ the command was queued until the projector finishes warming up.
 
 Everything except ``/healthz`` needs ``Authorization: Bearer <LOCAL_API_TOKEN>``.
 Other status codes: 400 malformed request, 401 missing or wrong token, 404/405
-wrong path or method, 411/413 missing or oversized body, 504 the bridge didn't
-answer in time.
+wrong path or method, 411/413 missing or oversized body, 504 the bridge was too
+busy to get to the command in time (LOCAL_API_TIMEOUT), so it has dropped it, or
+didn't finish it in as long again. The message says which.
 
 Without a token the API refuses to listen anywhere but loopback. Plain HTTP on
 your LAN: anyone who can see the traffic could replay the token, so keep the
@@ -263,7 +264,7 @@ class LocalApi:
                 try:
                     result = api.core.submit_and_wait(ops, timeout=api.timeout)
                 except TimeoutError as exc:
-                    log.warning("local API: %s from %s timed out", describe_ops(ops), self.client_address[0])
+                    log.warning("local API: %s from %s timed out: %s", describe_ops(ops), self.client_address[0], exc)
                     self._error(504, "TIMEOUT", str(exc))
                     return
                 outcome = ("ok" + (" (queued until the projector is ready)" if result.get("deferred") else "")

@@ -25,13 +25,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from x100 import version_line
 from x100.envfile import load_env_file
 from x100.inputs import InputMap
 from x100.pjlink import PJLink, PJLinkError
-from x100.projector import projector_from_env
+from x100.projector import ProjectorError, projector_from_env
+from x100.protocol import PowerState
 
 from .core import BridgeCore, Config, system_uptime
 from .local_api import ApiConfigError, LocalApi, check_settings
@@ -180,19 +181,30 @@ def make_plug_watcher(cfg: Config, core: BridgeCore) -> Optional[PlugWatcher]:
     return None
 
 
+def check_projector(core: BridgeCore) -> Tuple[bool, str]:
+    """Whether it can be reached, and its power, or why not. It's asked nothing but its power: it may be booting after
+    a power cut, when any other question hangs an X100-4K, or in standby, when one may."""
+    if core.cfg.one_way:
+        core.poll()  # which asks it nothing, only PJLink if that's set up
+        return core.state.connected, core.state.power.value if core.state.connected else ""
+    try:
+        power = core.proj.power()
+    except ProjectorError as exc:
+        return False, f" ({exc})"
+    return True, power.value + (" (an X100-4K says so in standby too)" if power == PowerState.ON else "")
+
+
 def run_check(cfg: Config, core: BridgeCore, api: Optional[LocalApi], link: Optional[MqttLink],
               plug: Optional[PlugWatcher] = None, switch: Optional[PlugSwitch] = None) -> int:
     ok = True
     print(version_line())
     print(f"Projector link: {core.proj.transport.describe()} ({'one-way' if cfg.one_way else 'two-way'})")
-    core.poll()
-    s = core.state
-    if s.connected:
-        print(f"  reachable -- power {s.power.value}" + (f", input {s.input}, volume {s.volume}, muted {s.muted}"
-                                                       if s.power.value == "ON" else ""))
+    reachable, said = check_projector(core)
+    if reachable:
+        print(f"  reachable -- power {said}")
     else:
         ok = False
-        print("  NOT reachable -- run `x100ctl probe`")
+        print(f"  NOT reachable{said} -- run `x100ctl probe`")
     if core.pjlink is not None:
         try:
             print(f"  PJLink power: {core.pjlink.power().value}")
@@ -206,8 +218,8 @@ def run_check(cfg: Config, core: BridgeCore, api: Optional[LocalApi], link: Opti
         api.start()
         try:
             _get_json(api.local_url + "/healthz")
-            state = _get_json(api.local_url + "/state", api.token)
-            print(f"  answering, and the token works (reports power {state.get('power')})")
+            _get_json(api.local_url + "/state", api.token)
+            print("  answering, and the token works")
         except (urllib.error.URLError, OSError, ValueError) as exc:
             ok = False
             print(f"  not answering on {api.local_url}: {exc}")

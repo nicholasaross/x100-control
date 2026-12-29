@@ -236,7 +236,8 @@ class Config:
     shadow_topic_prefix: str = "$aws/things"  # only changed for tests against a local broker
     local_api_bind: str = "127.0.0.1:8661"    # "off" disables the local API
     local_api_token: str = ""
-    local_api_timeout: float = 10.0           # how long a local command waits for its ack
+    # How long a local command waits for the bridge to get to it before it's dropped, and then to be carried out
+    local_api_timeout: float = 10.0
 
     @property
     def aws_enabled(self) -> bool:
@@ -354,6 +355,9 @@ class _Waiter:
     """A local-API caller blocked in ``submit_and_wait``."""
     event: threading.Event = field(default_factory=threading.Event)
     result: Optional[Dict[str, Any]] = None
+    asked: float = field(default_factory=time.monotonic)
+    begun: bool = False    # the loop has got to its command, and is carrying it out
+    dropped: bool = False  # it gave up before that, so the loop won't
 
 
 @dataclass
@@ -515,22 +519,48 @@ class BridgeCore:
 
         Used by the local API, from its own threads. Returns ``ok``, ``deferred``,
         ``code``/``message`` on failure, and the projector ``state`` straight
-        after the command. Raises ``TimeoutError`` if no ack arrives in time
-        (for example, the bridge loop isn't running).
+        after the command.
+
+        If the loop doesn't get to it within ``timeout`` (it's busy, or isn't
+        running), the command is dropped, and ``TimeoutError`` says so: its caller
+        may now do something else about it, so it mustn't go out later. Once begun,
+        it has as long again to finish, so that its caller hears what came of it.
         """
         cmd_id = uuid.uuid4().hex
         waiter = _Waiter()
         with self._waiters_lock:
             self._waiters[cmd_id] = waiter
-        try:
-            self.queue.put({"id": cmd_id, "ts": int(self.clock() * 1000), "ops": ops})
-            if not waiter.event.wait(timeout):
-                raise TimeoutError(f"the bridge didn't answer within {timeout:g}s")
-            assert waiter.result is not None
-            return waiter.result
-        finally:
+        self.queue.put({"id": cmd_id, "ops": ops})  # no "ts", as this is its time limit
+        answered = waiter.event.wait(timeout)
+        if not answered:
             with self._waiters_lock:
-                self._waiters.pop(cmd_id, None)
+                waiter.dropped = not waiter.begun
+            if waiter.dropped:  # it stays in _waiters, which tells the loop: see _still_wanted
+                raise TimeoutError(f"the bridge didn't get to it within {timeout:g} s, so it has dropped it: "
+                                   "nothing was sent")
+            answered = waiter.event.wait(timeout)
+        with self._waiters_lock:
+            self._waiters.pop(cmd_id, None)
+        if not answered:
+            raise TimeoutError(f"the bridge had begun on it, but hadn't finished {timeout:g} s later: it may still "
+                               "go through")
+        assert waiter.result is not None
+        return waiter.result
+
+    def _still_wanted(self, cmd_id: str, ops: Any) -> bool:
+        """As the loop gets to a command: whether to carry it out. Not if its caller has given up on it. One from
+        MQTT has no caller waiting here, only its age (Config.cmd_max_age)."""
+        with self._waiters_lock:
+            waiter = self._waiters.get(cmd_id)
+            if waiter is None:
+                return True
+            if not waiter.dropped:
+                waiter.begun = True
+                return True
+            del self._waiters[cmd_id]
+        log.warning("dropping command %s: the bridge got to it after %.0f s, and its caller had given up by then",
+                    ops, time.monotonic() - waiter.asked)
+        return False
 
     def request_full_publish(self) -> None:
         """Called after (re)connecting to AWS: push the whole state again."""
@@ -625,6 +655,8 @@ class BridgeCore:
             log.info("duplicate delivery of %s ignored", cmd_id)
             return
         self.seen_ids.append(cmd_id)
+        if not self._still_wanted(cmd_id, msg.get("ops")):
+            return
         ts = msg.get("ts")
         if isinstance(ts, (int, float)) and self.cfg.cmd_max_age > 0:
             age = self.clock() - ts / 1000.0

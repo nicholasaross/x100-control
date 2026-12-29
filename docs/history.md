@@ -95,6 +95,20 @@ In 2,000 random evenings in the simulator, with Nick's settings and far more goi
 8,900 questions to a sleeping projector instead of 13,400. An "off" went out too soon after a start in none, instead of 8.
 What it still gets wrong there comes from a plug that's out of touch, or its remote pressed in the last few seconds.
 
+## Four smaller things from the same review, 29 December
+
+Fixed with Nick's OK. The first two could have sent the projector something at the wrong moment. The simulator showed
+both, but neither is known to have happened on the real one.
+
+1. **A command that timed out could still go out,** up to a minute after it was asked for. In the simulator, an "on" did
+   so just as the projector's remote was starting it. Now it's dropped ([bridge.md](bridge.md)).
+2. **`x100ctl probe` and `x100-bridge --check` asked the projector everything,** which hangs it while it boots, and
+   install.sh suggested `probe` after every install. Now both ask only the power query, and the rest of `x100ctl` first
+   asks whether the projector has had power for 5 minutes. install.sh gives its steps only when something needs setting
+   up.
+3. **Each install deleted the copies of bridge.env** that the plug's scripts make beside it.
+4. **README.md still said that a real voice and the Jabra were untested.**
+
 ## Other settled items
 
 - **A crash between 16 and 18 October** happened before the journal was persistent. Nick doesn't

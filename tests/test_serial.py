@@ -165,7 +165,7 @@ def test_x100ctl_probe_over_rs232(port):
 
 def test_x100ctl_trace_logs_each_power_change_and_stops_once_settled(port):
     def trace(action):
-        out = subprocess.run([sys.executable, "-m", "x100", "--serial", port.path, "trace", action,
+        out = subprocess.run([sys.executable, "-m", "x100", "--serial", port.path, "--yes", "trace", action,
                               "--interval", "0.2", "--settle", "1"],
                              cwd=ROOT, capture_output=True, text=True, timeout=60, env=clean_env())
         assert out.returncode == 0, out.stdout + out.stderr
@@ -186,7 +186,7 @@ def test_x100ctl_trace_logs_each_power_change_and_stops_once_settled(port):
 
 
 def test_x100ctl_trace_without_an_action_just_logs(port):
-    out = subprocess.run([sys.executable, "-m", "x100", "--serial", port.path, "trace", "--seconds", "1",
+    out = subprocess.run([sys.executable, "-m", "x100", "--serial", port.path, "--yes", "trace", "--seconds", "1",
                           "--interval", "0.25"], cwd=ROOT, capture_output=True, text=True, timeout=60,
                          env=clean_env())
     assert out.returncode == 0, out.stdout + out.stderr
