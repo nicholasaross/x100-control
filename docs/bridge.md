@@ -191,6 +191,9 @@ All dates are in 2026.
     - "On" from standby and "off" from on still go straight out, and "off" while it's going off still gets
       "ok". They need no answer, and in standby the questions are the risk.
     - A reading from before the bridge's own "on" or "off" doesn't overrule it.
+    - Gaps that long are rare. In 38 days of readings, from 17 November to 29 December, there were five, of 93 to
+      96 s: 18 s in all past the 90. Longer ones were outages: 9 minutes on 6 December, the evening the plug was set
+      up for the backstop, the Wi-Fi's from 15 to 17 December, and the Pi being off from 27 to 29 December.
     - What's left: within those 90 s, the bridge doesn't know what the remote has done.
   - With no reading for 180 s (`plug_stale_seconds`), it asks the projector of its own accord too, as without
     the plug, and logs that. First it asks only the power query, and the rest after the usual quiet: if the
