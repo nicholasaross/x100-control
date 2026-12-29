@@ -24,11 +24,12 @@ from x100_listener.config import ListenerConfig  # noqa: E402
 from x100_listener.greetings import ANY_TIME_CHANCE, Greetings  # noqa: E402
 from x100_listener.replies import _write_wav  # noqa: E402
 
+from .test_listener import HDMI as SAY_HDMI  # noqa: E402
 from .test_listener import ON as SAY_ON  # noqa: E402
 from .test_listener import OFF as SAY_OFF  # noqa: E402
 from .test_listener import PRO, SIL, WAKE, FakeSpotter, FakeWake, Rig, frame  # noqa: E402
 from .test_power_quirks import ON, bridge, wait_for  # noqa: E402
-from .test_replies import OFF, TOKEN, JabraOnAPi  # noqa: E402
+from .test_replies import HDMI, OFF, TOKEN, JabraOnAPi  # noqa: E402
 
 CSV = """filename,english_translation,type,play_from
 morning.wav,Good morning,greeting,05:00
@@ -120,9 +121,26 @@ def test_the_one_for_any_time_plays_33_percent_of_the_time(tmp_path):
             assert set(played) == {"thank-you.wav", at(folder, time).pick(ops).name}
 
 
-@pytest.mark.parametrize("ops", [[{"op": "input", "value": "HDMI 2"}], [{"op": "mute", "value": True}],
+@pytest.mark.parametrize("time", ["03:00", "08:00", "15:00", "22:00"])
+def test_a_change_of_input_gets_the_one_for_any_time_every_time(tmp_path, time):
+    """Nick asked for a thank-you on 29 December 2026. On and off get it only now and then."""
+    folder = make_greetings(tmp_path)
+    for dice in (NEVER, ALWAYS):
+        assert at(folder, time, dice).pick(HDMI).name == "thank-you.wav"
+
+
+def test_a_change_of_input_never_gets_a_hello_or_a_goodbye(tmp_path):
+    """Only a clip that's "either", for any time. Without one, it's the two rising notes."""
+    folder = make_greetings(tmp_path, CSV.replace("thank-you.wav,Thank you,either,any",
+                                                  "hello.wav,Hello,greeting,any\nthanks.wav,Thanks,either,05:00"))
+    greetings = at(folder, dice=ALWAYS)
+    assert greetings.problems == [] and greetings.pick(ON).name == "hello.wav"
+    assert greetings.pick(HDMI) is None
+
+
+@pytest.mark.parametrize("ops", [[{"op": "mute", "value": True}], [{"op": "volume_delta", "value": 3}],
                                  [{"op": "restart"}], []])
-def test_only_on_and_off_get_one(tmp_path, ops):
+def test_nothing_else_gets_one(tmp_path, ops):
     assert at(make_greetings(tmp_path), dice=ALWAYS).pick(ops) is None
 
 
@@ -148,11 +166,14 @@ def test_it_takes_the_place_of_the_two_rising_notes(tmp_path):
     assert heard(done, SAY_ON, at(folder, "08:00")) == ["morning.wav"]
     assert heard(done, SAY_OFF, at(folder, "22:00")) == ["good-night.wav"]
     assert heard(done, SAY_OFF, at(folder, "22:00", ALWAYS)) == ["thank-you.wav"]
+    assert heard(done, SAY_HDMI, None) == ["ok"]
+    assert heard(done, SAY_HDMI, at(folder, "22:00")) == ["thank-you.wav"]
 
 
 @pytest.mark.parametrize("result, say, reply", [
     (Result(True, deferred=True), SAY_OFF, "queued_off"),
     (Result(True, deferred=True, reason="queued_on_held"), SAY_ON, "queued_on_held"),
+    (Result(True, deferred=True), SAY_HDMI, "queued_input"),
     (Result(True, deferred=True, reason="restarting"), SAY_ON, "restarting"),
     (Result(True, reason="restart_failed"), SAY_OFF, "restart_failed"),
     (Result(False, "ENDPOINT_UNREACHABLE", "plug off", reason="plug_off"), SAY_ON, "plug_off"),
@@ -163,7 +184,8 @@ def test_the_spoken_replies_are_left_alone(tmp_path, result, say, reply):
 
 
 def test_with_the_real_bridge_and_a_simulated_projector(tmp_path):
-    """A hello for "on", and "Righto..." for an "off" that has to wait after the start. A goodbye once it needn't."""
+    """A hello for "on", and "Righto..." for an "off" that has to wait after the start. A goodbye once it needn't.
+    "Righto..." too for an input asked for in standby. Once it's on, a thank-you, but not if the projector says no."""
     greetings = at(make_greetings(tmp_path), "22:00")
     with MockServer(warmup=1.2, cooldown=0.4, quirks=True) as srv:
         core = bridge(srv, start_hold_seconds=3.0)
@@ -181,6 +203,12 @@ def test_with_the_real_bridge_and_a_simulated_projector(tmp_path):
                 assert say(SAY_OFF) == ["queued_off"]
                 assert wait_for(lambda: core.state.power.value == "OFF", limit=10)
                 assert say(SAY_OFF) == ["good-night.wav"]
+                assert say(SAY_HDMI) == ["queued_input"]
+                assert wait_for(lambda: srv.state.source == 0x07, limit=8)
+                assert say(SAY_HDMI) == ["thank-you.wav"]
+                with srv.state.lock:
+                    del srv.state.sources[0x07]
+                assert say(SAY_HDMI) == ["refused"]
         finally:
             core.stop()
 
@@ -194,6 +222,9 @@ def test_the_log_names_it(tmp_path):
     rig.chimes.sound_for = lambda reply: f"the {chime_for(reply)} chime"
     rig.play(*[SIL] * 30, WAKE, SIL, PRO, SAY_OFF, SIL)
     assert lmain.describe(rig.events[-1]).endswith("; played the ok chime (for good-night.wav)")
+    rig.chimes.sound_for = lambda reply: "spoken"
+    rig.play(*[SIL] * 30, WAKE, SIL, PRO, SAY_HDMI, SIL)
+    assert lmain.describe(rig.events[-1]).endswith('; said "Thank you" (thank-you.wav)')
 
 
 # ---------------------------------------------------------------------------- their sound
@@ -346,11 +377,16 @@ def test_check_says_what_would_play_now(tmp_path, capsys):
     assert "Greetings: 7 in" in out and "now, at 12:00 by this machine's clock:" in out and problems == []
     assert "on: Good afternoon, or 33% of the time Thank you\n" in out
     assert "off: See you tomorrow, or 33% of the time Thank you\n" in out
+    assert "input: Thank you\n" in out
     lmain.check_greetings(at(tmp_path / "elsewhere"), problems.append)
     assert "Greetings: none in" in capsys.readouterr().out and problems == []
     (tmp_path / "greetings" / "evening.wav").unlink()
     lmain.check_greetings(at(tmp_path / "greetings"), problems.append)
     assert len(problems) == 1 and "can't play evening.wav" in problems[0]
+    make_greetings(tmp_path / "timed", CSV.replace("either,any", "either,05:00"))
+    capsys.readouterr()
+    lmain.check_greetings(at(tmp_path / "timed" / "greetings"), problems.append)
+    assert "input: two rising notes\n" in capsys.readouterr().out
 
 
 def test_play_replies_plays_them_too(tmp_path, monkeypatch, capsys):

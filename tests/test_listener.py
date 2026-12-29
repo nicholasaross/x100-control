@@ -29,8 +29,9 @@ from x100_listener.config import ListenerConfig, parse_extra_phrases  # noqa: E4
 from x100_listener.listener import GAIN_MAX, ClipSaver, Listener, Phase, Settings, level_gain  # noqa: E402
 from x100_listener.models import KWS_FILES, OWW_FILES, ModelError, ModelPaths, download, verify  # noqa: E402
 
-SIL, WAKE, PRO, ON, OFF, CHAT = 0, 1000, 2000, 3000, 4000, 5000
+SIL, WAKE, PRO, ON, OFF, CHAT, HDMI = 0, 1000, 2000, 3000, 4000, 5000, 6000
 PHRASES = {p.text: p for p in build_phrases()}
+SWITCH = build_phrases({"projector HDMI two": [{"op": "input", "value": "HDMI 2"}]})[-1]  # one of your own
 
 
 def frame(marker):
@@ -53,7 +54,7 @@ class FakeWake:
 
 
 class FakeSpotter:
-    """Hears "projector on/off" once it has been fed PRO and then ON or OFF."""
+    """Hears "projector on/off" or "projector HDMI two" once it has been fed PRO and then ON, OFF or HDMI."""
 
     def __init__(self):
         self.phrases = list(PHRASES.values())
@@ -75,6 +76,8 @@ class FakeSpotter:
                 return PHRASES["PROJECTOR ON"]
             if OFF in after:
                 return PHRASES["PROJECTOR OFF"]
+            if HDMI in after:
+                return SWITCH
         return None
 
     def stop(self):

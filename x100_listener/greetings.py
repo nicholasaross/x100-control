@@ -1,4 +1,5 @@
-"""Greetings: a hello when the projector goes on, and a goodbye when it goes off, by the time of day.
+"""Greetings: a hello when the projector goes on, and a goodbye when it goes off, by the time of day. And a thank-you
+when its input is switched.
 
 They play where the two rising notes would: the bridge has done what was asked, there and then. A command that
 waits, or didn't work, still gets its spoken reply (replies.py). The clips are your own, in models/greetings/, with
@@ -10,7 +11,8 @@ a greetings.csv that says when each one plays (README.md):
     thanks.wav,Thank you,either,any
 
 A clip plays from its ``play_from`` until the next of its type starts, past midnight too. One for "any" time takes
-the place of those now and then (ANY_TIME_CHANCE). Without the folder, it's the two rising notes.
+the place of those now and then (ANY_TIME_CHANCE). If it's for "either", it's also what a change of input gets, every
+time. Without the folder, it's the two rising notes.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
-from .replies import power_asked, read_clip
+from .replies import input_asked, power_asked, read_clip
 
 CSV_NAME = "greetings.csv"
 COLUMNS = ("filename", "type", "play_from")      # english_translation is only for the log
@@ -85,6 +87,10 @@ class Greetings:
     def for_any_time(self, asked: str) -> List[Greeting]:
         return [g for g in self._of(asked) if g.start is None]
 
+    def for_an_input(self) -> List[Greeting]:
+        """What a change of input gets: a thank-you, say. Not a hello or a goodbye, as it's been on all along."""
+        return [g for g in self.all if g.type == EITHER and g.start is None]
+
     def _of(self, asked: str) -> List[Greeting]:
         return [g for g in self.all if g.type in (TYPES[asked], EITHER)]
 
@@ -92,7 +98,8 @@ class Greetings:
         """What to play now that the bridge has done this, or None for the two rising notes."""
         asked = power_asked(ops)
         if asked not in TYPES:
-            return None
+            thanks = self.for_an_input() if input_asked(ops) else []
+            return self.chance.choice(thanks) if thanks else None
         any_time = self.for_any_time(asked)
         if any_time and self.chance.random() < ANY_TIME_CHANCE:
             return self.chance.choice(any_time)

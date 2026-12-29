@@ -89,7 +89,7 @@ If it hangs, `docs/x100-4k.md` says how to recover it, and what to read first.
 - `x100_listener/`:
   - `listener.py`: a pure state machine. `wake.py`, `commands.py`: the engines.
   - `audio.py`, `chimes.py`, `client.py`. `models.py`: model downloads and checksums.
-  - `replies.py`: the spoken replies. `greetings.py`: the hello and goodbye, from Nick's own clips.
+  - `replies.py`: the spoken replies. `greetings.py`: the hello, goodbye and thank-you, from Nick's own clips.
 - `deploy/`: `install.sh`, systemd units, `*.env.example`, the Wi-Fi check (`x100-wifi-watch.sh`), and the plug's
   setup, run by hand (`x100-mqtt-setup.sh` and `x100-backstop.sh check|on|off`).
 - `tools/make_release.py`: builds the release zip.
@@ -161,8 +161,10 @@ The build on the Pi is `b36ad2db`, since 29 December.
 
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
-  standby. That needs `EXTRA_PHRASES` in `listener.env`, which Nick's doesn't have, so Jarvis knows only on, off and
-  restart.
+  standby.
+- **Switching inputs by voice isn't on the Pi yet.** Nick asked for it on 29 December. It needs a build with the
+  `queued_input` reply and the thank-you, and `EXTRA_PHRASES` in `listener.env` (README.md, More commands). It hasn't
+  been tried on the real projector: first with it on, then from standby.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9

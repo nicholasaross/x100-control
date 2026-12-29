@@ -220,7 +220,7 @@ class Listener:
                 log.exception("dispatch failed")
                 result = Result(False, "LISTENER_ERROR", str(exc))
             reply, says = reply_for(result, phrase.ops), ""
-            if reply == "ok" and self.greetings is not None:  # done, there and then: a hello or a goodbye
+            if reply == "ok" and self.greetings is not None:  # done, there and then: a hello, goodbye or thank-you
                 greeting = self.greetings.pick(phrase.ops)
                 if greeting is not None:
                     reply, says = greeting.name, greeting.says

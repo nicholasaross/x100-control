@@ -34,6 +34,8 @@ LINES: Dict[str, str] = {
     "queued_on": "Righto. It'll come on in a few seconds.",          # just switched off: it waits
     # It has been switched on and off again within 2 minutes: an "on" waits until they're up.
     "queued_on_held": "Righto. It's only just been switched, so it'll come on in a minute or two.",
+    # An input asked for in standby: it comes on first, and takes no commands for most of a minute.
+    "queued_input": "Righto. It'll switch over in about a minute.",
     "plug_off": "The plug's switched off, so it's got no power. Not my fault, mate.",
     "plug_checking": "The plug's just restarted. Try again in a few seconds.",
     "booting": "The power's only just come back. Give it a few minutes.",
@@ -82,6 +84,10 @@ def power_asked(ops: Sequence[Dict[str, Any]]) -> str:
     return next((str(o.get("value")).upper() for o in ops if o.get("op") == "power"), "")
 
 
+def input_asked(ops: Sequence[Dict[str, Any]]) -> bool:
+    return any(o.get("op") == "input" for o in ops)
+
+
 def reply_for(result: Result, ops: Sequence[Dict[str, Any]]) -> str:
     """What to play for the bridge's answer: a chime's name ("ok"), or a spoken reply's. The bridge's own word
     for it comes first, whether it's ok or not: "restarting", say, for an "on" that found it hung."""
@@ -90,6 +96,8 @@ def reply_for(result: Result, ops: Sequence[Dict[str, Any]]) -> str:
     if result.ok:
         if not result.deferred:
             return "ok"
+        if input_asked(ops):  # with an "on" too, the input is what waits longest
+            return "queued_input"
         return {"OFF": "queued_off", "ON": "queued_on"}.get(power_asked(ops), "queued")
     if result.code == "BRIDGE_UNREACHABLE":
         return "bridge_down"

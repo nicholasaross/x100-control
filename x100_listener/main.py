@@ -445,6 +445,7 @@ def check_greetings(greetings: Optional[Greetings], bad: Callable[[str], None]) 
         timed, instead = greetings.for_now(asked), greetings.for_any_time(asked)
         print(f"  {asked.lower():>5}: {timed.says if timed else 'two rising notes'}" +
               (f", or {ANY_TIME_CHANCE:.0%} of the time {' or '.join(g.says for g in instead)}" if instead else ""))
+    print(f"  input: {' or '.join(g.says for g in greetings.for_an_input()) or 'two rising notes'}")
 
 
 def run_check(cfg: ListenerConfig) -> int:
