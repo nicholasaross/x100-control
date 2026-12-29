@@ -131,7 +131,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `1cf456d9`, since 29 December.
+The build on the Pi is `aec03b17`, since 29 December.
 
 ## Working with Nick
 
@@ -163,9 +163,9 @@ The build on the Pi is `1cf456d9`, since 29 December.
 - **Two of the power fixes of 28 and 29 December have been seen on the real projector** (`docs/history.md`): the bridge
   started in standby and asked it nothing, and an input asked for from standby waited until it took commands. The rest
   are for rare faults.
-- **Switching inputs by voice has still to be tried with the build after 1cf456d9.** That one caught only 4 of Nick's
-  11 tries on 29 December. The next is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made
-  from it, against 41%. "Switch to HDMI two" is what to say.
+- **Switching inputs by voice has still to be tried with build aec03b17.** The one before caught only 4 of Nick's 11
+  tries on 29 December. This one is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made from
+  it, against 41%. "Switch to HDMI two" is what to say.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9

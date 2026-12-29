@@ -126,11 +126,11 @@ All dates are in 2026.
   - He wasn't too loud: nothing reached full scale.
   - The model doesn't hear the D in his "HDMI". It wrote "HM I", "AGE MY", "H MIT" or "EACH TO MY".
   - From further away, it lost his "switch to" as well: "SWISH THE", "SWEET", "SO IT'S TO" or "SWITCHED HER".
-- **The build after 1cf456d9 is tuned on that** (`SOUNDS_LIKE`): three more spellings of "HDMI", and before "HDMI", part
-  of "switch to" is enough ("switch", "swish" or "to"). To test it on more than four commands, 14 of his openings were
+- **Build aec03b17 is tuned on that** (`SOUNDS_LIKE`): three more spellings of "HDMI", and before "HDMI", part of
+  "switch to" is enough ("switch", "swish" or "to"). To test it on more than four commands, 14 of his openings were
   each joined to his "HDMI one" to "four". 1cf456d9 catches 41% of those, about what he found:
 
-  | His commands | 1cf456d9 | The next build |
+  | His commands | 1cf456d9 | aec03b17 |
   |---|---|---|
   | "switch to HDMI …", as he said it (four, each starting at 4 points in a frame) | 7 of 16 | 16 of 16 |
   | the same with his other openings | 91 of 224 | 204 of 224 |
