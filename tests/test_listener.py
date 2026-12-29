@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import wave
 
 import pytest
@@ -24,7 +25,7 @@ from x100_listener.audio import (FRAME, FRAME_SECONDS, RATE, FrameAssembler, Mic
                                  WavSource, read_wav, write_wav)
 from x100_listener.chimes import CHIMES, NullChimes, chime_for, duration, tone  # noqa: E402
 from x100_listener.client import Result  # noqa: E402
-from x100_listener.commands import Phrase, build_phrases, normalise  # noqa: E402
+from x100_listener.commands import Phrase, SherpaKeywordSpotter, build_phrases, normalise, spellings  # noqa: E402
 from x100_listener.config import ListenerConfig, parse_extra_phrases  # noqa: E402
 from x100_listener.listener import GAIN_MAX, ClipSaver, Listener, Phase, Settings, level_gain  # noqa: E402
 from x100_listener.models import KWS_FILES, OWW_FILES, ModelError, ModelPaths, download, verify  # noqa: E402
@@ -295,6 +296,18 @@ def test_a_quiet_command_is_brought_up_to_the_wake_words_level():
     assert events[0].detail["gain_db"] == pytest.approx(24.3, abs=0.1)
 
 
+def test_the_log_says_how_loud_the_wake_word_and_whatever_followed_it_were():
+    """So a command that's missed can be told from a false wake, and from one said too loud for the mic."""
+    rig = Rig()
+    rig.play(SIL, WAKE, CHAT, 32767)
+    rig.silence(4)
+    rig.play(WAKE)
+    rig.silence(4)
+    assert [lmain.describe(e) for e in rig.events] == [
+        "wake word (score 0.95, peak -30 dB)", "no command within 3.5 s of the wake word (peak 0 dB)",
+        "wake word (score 0.95, peak -30 dB)", "no command within 3.5 s of the wake word (peak -90 dB)"]
+
+
 def test_level_gain_limits():
     loud = [np.full(FRAME, 20000, dtype=np.int16)]
     assert level_gain(loud) == 1.0                                       # never turned down
@@ -361,6 +374,70 @@ def test_phrases_normalise_and_extend():
     assert Phrase("PROJECTOR ON", [{"op": "power", "value": "ON"}]).describe() == "power=ON"
     assert phrases["RESTART THE PROJECTOR"] == phrases["REBOOT THE PROJECTOR"] == [{"op": "restart"}]
     assert Phrase("RESTART THE PROJECTOR", [{"op": "restart"}]).describe() == "restart"
+
+
+def test_words_that_sound_alike_are_listened_for_in_each_spelling():
+    """The model wrote the "two" of "switch to HDMI two" as TOO or TO for most voices, and that didn't count."""
+    assert spellings("PROJECTOR ON") == ["PROJECTOR ON"]
+    assert spellings("VOLUME THREE") == ["VOLUME THREE", "VOLUME FREE"]
+    ways = spellings("SWITCH TO HDMI TWO")
+    assert ways[0] == "SWITCH TO HDMI TWO" and len(ways) == len(set(ways)) == 12
+    assert {"SWITCH TO HDMI TOO", "SWITCH TO HDMI TO", "SWITCH TO HDM I TWO", "SWITCH TO AGE DMI TOO"} < set(ways)
+    assert all(len(spellings(p.text)) == 1 for p in build_phrases())  # nothing changes for on, off and restart
+
+
+@pytest.fixture
+def keyword_lines(tmp_path, monkeypatch):
+    """The lines the spotter gives sherpa-onnx, with a stand-in for it and for its tokeniser: a word is a token."""
+    given = []
+
+    class Tokeniser:
+        def __init__(self, model_file):
+            pass
+
+        def encode(self, text, out_type):
+            return text.split()
+
+    class KeywordSpotter:
+        def __init__(self, keywords_file, **settings):
+            with open(keywords_file, encoding="utf-8") as fh:
+                given.extend(fh.read().splitlines())
+
+    monkeypatch.setitem(sys.modules, "sentencepiece", types.SimpleNamespace(SentencePieceProcessor=Tokeniser))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", types.SimpleNamespace(KeywordSpotter=KeywordSpotter))
+    paths = ModelPaths(str(tmp_path))
+    for name in KWS_FILES:
+        path = paths.kws(name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            words = "PROJECTOR ON OFF TURN THE SWITCH TO RESTART REBOOT HDMI HDM I AGE DMI DM TWO TOO"
+            fh.write("\n".join(f"{word} 1" for word in words.split()))
+
+    def lines(phrases, **settings):
+        given.clear()
+        SherpaKeywordSpotter(paths, phrases, **settings)
+        return list(given)
+    return lines
+
+
+def test_each_spelling_is_the_same_command_at_a_lower_bar(keyword_lines):
+    """The model shares its belief out between the spellings, so each scores less than a word with only one."""
+    on = keyword_lines(build_phrases())
+    assert on[0] == "PROJECTOR ON :2 #0.25 @0" and len(on) == len(PHRASES)
+    phrases = build_phrases({"switch to HDMI two": [{"op": "input", "value": "HDMI 2"}]})
+    lines = keyword_lines(phrases)
+    assert lines[:len(on)] == on  # on, off and restart are listened for just as before
+    label = f"@{len(on)}"
+    assert lines[len(on):] == [f"{text} :2 #0.15 {label}" for text in spellings("SWITCH TO HDMI TWO")]
+    assert keyword_lines(phrases, threshold=0.4)[-1].endswith(f"#0.24 {label}")  # it follows KWS_THRESHOLD
+
+
+def test_a_phrases_own_words_are_never_another_phrases_spelling(keyword_lines):
+    phrases = build_phrases({"switch to two": [{"op": "input", "value": "HDMI 2"}],
+                             "switch to too": [{"op": "key", "value": 1}]})
+    lines = [line.split(" :")[0] + " " + line.split()[-1] for line in keyword_lines(phrases)][len(PHRASES):]
+    first = len(PHRASES)
+    assert lines == [f"SWITCH TO TWO @{first}", f"SWITCH TO TO @{first}", f"SWITCH TO TOO @{first + 1}"]
 
 
 def test_extra_phrases_setting():

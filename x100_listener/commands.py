@@ -7,12 +7,13 @@ table entry rather than a training run. Every phrase maps to bridge ops.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 import re
 import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Protocol
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 import numpy as np
 
@@ -37,6 +38,20 @@ DEFAULT_PHRASES: Dict[str, List[Dict[str, Any]]] = {
     "restart the projector": RESTART,
     "reboot the projector": RESTART,
 }
+
+# The spotter matches letters, not meanings, and the model can't tell these words from others that sound the same:
+# it mostly wrote the "two" of "switch to HDMI two" as TOO or TO, and that didn't count. So a phrase with one of them
+# is listened for in each spelling. These are the ones the model wrote for 28 voices (docs/listener.md).
+SOUNDS_LIKE: Dict[str, Tuple[str, ...]] = {
+    "ONE": ("WON",),
+    "TWO": ("TOO", "TO"),
+    "THREE": ("FREE",),
+    "FOUR": ("FOR",),
+    "HDMI": ("HDM I", "AGE DMI", "AGE DM I"),
+}
+# The model's belief in such a word is shared out between its spellings, so each one scores less. A phrase with
+# several is let through at this share of KWS_THRESHOLD.
+SHARED_THRESHOLD = 0.6
 
 
 @dataclass(frozen=True)
@@ -63,6 +78,11 @@ def build_phrases(extra: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Li
     for text, ops in list(DEFAULT_PHRASES.items()) + list((extra or {}).items()):
         table[normalise(text)] = list(ops)
     return [Phrase(text, ops) for text, ops in table.items()]
+
+
+def spellings(text: str) -> List[str]:
+    """Each way the model may write a phrase down, starting with its own."""
+    return [" ".join(words) for words in itertools.product(*((w, *SOUNDS_LIKE.get(w, ())) for w in text.split()))]
 
 
 class CommandSpotter(Protocol):
@@ -102,13 +122,19 @@ class SherpaKeywordSpotter:
         sp = sentencepiece.SentencePieceProcessor(model_file=files["bpe"])
         self.phrases = phrases
         lines = []
+        taken = {phrase.text: i for i, phrase in enumerate(phrases)}  # a phrase's own words are always its own
         for i, phrase in enumerate(phrases):
-            tokens = sp.encode(phrase.text, out_type=str)
-            unknown = [t for t in tokens if t not in vocab]
-            if unknown:
-                raise ModelError(f"phrase {phrase.text!r} has tokens the model doesn't know: {unknown}")
-            lines.append(" ".join(tokens) + f" :{boost:g} #{threshold:g} @{i}")
-            log.debug("phrase %d %r -> %s", i, phrase.text, tokens)
+            ways = spellings(phrase.text)
+            needs = threshold if len(ways) == 1 else threshold * SHARED_THRESHOLD
+            for text in ways:
+                if taken.setdefault(text, i) != i:
+                    continue
+                tokens = sp.encode(text, out_type=str)
+                unknown = [t for t in tokens if t not in vocab]
+                if unknown:
+                    raise ModelError(f"phrase {phrase.text!r} has tokens the model doesn't know: {unknown}")
+                lines.append(" ".join(tokens) + f" :{boost:g} #{needs:g} @{i}")
+                log.debug("phrase %d %r -> %s", i, phrase.text, tokens)
         with tempfile.TemporaryDirectory() as tmp:
             kw_file = os.path.join(tmp, "keywords.txt")
             with open(kw_file, "w", encoding="utf-8") as fh:
