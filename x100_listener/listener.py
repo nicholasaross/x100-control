@@ -34,7 +34,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Deque, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, Iterable, List, Optional
 
 import numpy as np
 
@@ -54,9 +54,18 @@ GAIN_TARGET = 0.5      # peak, i.e. -6 dBFS
 GAIN_MAX = 31.6        # +30 dB
 
 
+def loudest(frames: Iterable[np.ndarray]) -> float:
+    """The highest sample, as a share of the most there can be. Near 1, speech is distorted."""
+    return max((int(np.max(np.abs(f.astype(np.int32)))) for f in frames if len(f)), default=0) / 32768.0
+
+
+def decibels(share: float) -> float:
+    return round(20 * math.log10(max(share, 1 / 32768)), 1)
+
+
 def level_gain(frames: List[np.ndarray], target: float = GAIN_TARGET, max_gain: float = GAIN_MAX) -> float:
     """How much to amplify the command so it is as loud as the wake word was (never less than 1)."""
-    peak = max((int(np.max(np.abs(f.astype(np.int32)))) for f in frames if len(f)), default=0) / 32768.0
+    peak = loudest(frames)
     if peak <= 1e-4:
         return 1.0
     return float(min(max_gain, max(1.0, target / peak)))
@@ -140,6 +149,7 @@ class Listener:
         self._preroll: Deque[np.ndarray] = deque(maxlen=max(1, round(self.s.preroll / FRAME_SECONDS) + 1))
         self._level: Deque[np.ndarray] = deque(maxlen=round(GAIN_WINDOW / FRAME_SECONDS) + 1)
         self._gain = 1.0
+        self._loudest = 0.0  # since the wake word: was anything said, and was it too loud?
         self._window_end = 0.0
         self._cooldown_end = 0.0
         self._wake_t = 0.0
@@ -175,6 +185,7 @@ class Listener:
         if self.phase is Phase.LISTENING:
             if self.clips is not None:
                 self._clip.append(heard)
+            self._loudest = max(self._loudest, loudest([heard]))
             hit = self.spotter.feed(self._amplify(heard))
             if hit is not None:
                 self._on_command(t, hit)
@@ -192,7 +203,9 @@ class Listener:
         self._wake_t = t
         self._window_end = t + self.s.command_window
         self._gain = level_gain(list(self._level)) if self.s.command_gain else 1.0
-        self._emit("wake", t, score=round(score, 3), gain_db=round(20 * math.log10(self._gain), 1))
+        self._loudest = 0.0
+        self._emit("wake", t, score=round(score, 3), peak_db=decibels(loudest(self._level)),
+                   gain_db=decibels(self._gain))
         if self.s.wake_chime:
             self.chimes.play("wake")
         self.spotter.start()
@@ -237,7 +250,7 @@ class Listener:
         self.wake.reset()
         self.phase = Phase.COOLDOWN
         self._cooldown_end = t + self.s.unclear_cooldown
-        self._emit("timeout", t, waited=round(t - self._wake_t, 2))
+        self._emit("timeout", t, waited=round(t - self._wake_t, 2), peak_db=decibels(self._loudest))
         self._save_clip("no-command")
         if self.s.unclear_chime:
             self.chimes.play("unclear")

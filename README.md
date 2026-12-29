@@ -188,7 +188,7 @@ cd /opt/x100-control
 sudo systemctl stop x100-bridge
 sudo -u x100 .venv/bin/x100ctl --env-file bridge.env probe       # should say "two-way OK"
 sudo -u x100 .venv/bin/x100ctl --env-file bridge.env on --wait   # the projector should start
-sudo -u x100 .venv/bin/x100ctl --env-file bridge.env learn-inputs
+sudo -u x100 .venv/bin/x100ctl --env-file bridge.env learn-inputs   # optional
 sudo systemctl start x100-bridge
 ```
 
@@ -197,7 +197,8 @@ but `probe`, `listen` and `trace --power-only` hangs it, so `x100ctl` asks you a
 rest. Answer `y` if it has had power for longer.
 
 `learn-inputs` asks you to select each input with the remote and records the code the projector
-reports. ViewSonic only documents HDMI 1 and 2, and you'll want the others for input commands.
+reports. An X100-4K's codes for HDMI 1 to 4 are built in, so you only need it for other inputs, or if a
+command goes to the wrong one.
 
 **Check the mic.** Likewise, stop the listener first:
 
@@ -258,7 +259,7 @@ whether the Pi is keeping up:
 
 ```
 wake 0.97 [###################] level  -31.2 dBFS  frame  21.4 ms  cpu  34%  overruns 0  listening
-  12.40 s  wake word (score 0.97)
+  12.40 s  wake word (score 0.97, peak -6 dB)
   13.36 s  heard "projector on" 0.9 s after the wake word -> power=ON
 ```
 
@@ -268,7 +269,8 @@ wake 0.97 [###################] level  -31.2 dBFS  frame  21.4 ms  cpu  34%  ove
    film pushes it over the threshold, raise it (0.5–0.6), move the Jabra, or turn the "didn't catch
    that" note off with `UNCLEAR_CHIME=false`.
 3. Say the full commands, with and without the film. If "Hey Jarvis" works but commands are missed,
-   try `KWS_BOOST=2.5` or `KWS_THRESHOLD=0.15`.
+   look at each `peak`. Near 0 dB you're too loud for the mic: move it further off, or speak more softly.
+   Otherwise try `KWS_BOOST=2.5` or `KWS_THRESHOLD=0.15`.
 4. Check the Pi keeps up: frame times well under 80 ms and `overruns 0`. If not: run `--check` (it
    reports under-voltage), compare thread settings (see [Speed on the Pi 3](#speed-on-the-pi-3)), or
    move the SD card to a Pi 4 (same image).
@@ -284,11 +286,11 @@ settings using `x100-listener --env-file listener.env --wav clips/<file>.wav` (n
 ## More commands
 
 Add phrases in `listener.env` with `EXTRA_PHRASES`, numbers written as words. The ops are the
-bridge's: `power`, `input` (an input name, after `learn-inputs`), `volume` (0–50), `volume_delta`,
+bridge's: `power`, `input` (an input's name, such as "HDMI 3"), `volume` (0–50), `volume_delta`,
 `mute`, `key` (a remote key code). For example, on one line:
 
 ```
-EXTRA_PHRASES={"switch to HDMI one": [{"op": "input", "value": "HDMI 1"}], "switch to HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector HDMI one": [{"op": "input", "value": "HDMI 1"}], "projector HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector mute": [{"op": "mute", "value": true}], "projector unmute": [{"op": "mute", "value": false}], "projector louder": [{"op": "volume_delta", "value": 3}], "projector quieter": [{"op": "volume_delta", "value": -3}]}
+EXTRA_PHRASES={"switch to HDMI one": [{"op": "input", "value": "HDMI 1"}], "switch to HDMI two": [{"op": "input", "value": "HDMI 2"}], "switch to HDMI three": [{"op": "input", "value": "HDMI 3"}], "switch to HDMI four": [{"op": "input", "value": "HDMI 4"}], "projector HDMI one": [{"op": "input", "value": "HDMI 1"}], "projector HDMI two": [{"op": "input", "value": "HDMI 2"}], "projector HDMI three": [{"op": "input", "value": "HDMI 3"}], "projector HDMI four": [{"op": "input", "value": "HDMI 4"}], "projector mute": [{"op": "mute", "value": true}], "projector unmute": [{"op": "mute", "value": false}], "projector louder": [{"op": "volume_delta", "value": 3}], "projector quieter": [{"op": "volume_delta", "value": -3}]}
 ```
 
 Then restart the listener: `sudo systemctl restart x100-listener`.
@@ -298,10 +300,11 @@ notes, or a [thank-you](#greetings) if you have a clip for it: the projector acc
 not there's a picture on that input. From standby it says "Righto. It'll switch over in about a minute.",
 turns the projector on, and switches once it has warmed up.
 
-"Switch to HDMI two" works better than "projector HDMI two". Of 28 of macOS's voices, 25 were heard
-saying the first. Only 22 were with the second, and another was taken for "projector off". Don't shorten it
-to "HDMI two", which did far worse. The other phrases here haven't been tried, so try each with `--test-mic`.
-Phrases that sound alike ("one" and "on") are best avoided.
+Say "switch to HDMI two", not "projector HDMI two". Of 28 of macOS's voices, 26 or 27 were heard saying the
+first, whichever the number. With the second it was 21 to 23, and about 1 in 10 were taken for "projector off".
+Keep the "projector HDMI" phrases in the setting even so: without them, that happens more often. Don't shorten
+them to "HDMI two", which did far worse. The other phrases here haven't been tried, so try each with
+`--test-mic`. Phrases that sound alike ("one" and "on") are best avoided.
 
 ---
 

@@ -150,7 +150,8 @@ def describe(event: Event) -> str:
     d = event.detail
     if event.kind == "wake":
         gain = d.get("gain_db", 0)
-        return f"wake word (score {d['score']:.2f})" + (f", command boosted +{gain:.0f} dB" if gain >= 1 else "")
+        return (f"wake word (score {d['score']:.2f}, peak {round(d['peak_db'])} dB)"
+                + (f", command boosted +{gain:.0f} dB" if gain >= 1 else ""))
     if event.kind == "command":
         return f"heard \"{d['phrase']}\" {d['after_wake']:.1f} s after the wake word -> {d['ops']}"
     if event.kind == "result":
@@ -161,7 +162,7 @@ def describe(event: Event) -> str:
             text += "; " + reply_said(d["reply"], d.get("sound", ""), d.get("says", ""))
         return text
     if event.kind == "timeout":
-        return f"no command within {d['waited']:.1f} s of the wake word"
+        return f"no command within {d['waited']:.1f} s of the wake word (peak {round(d['peak_db'])} dB)"
     return f"{event.kind}: {d}"
 
 

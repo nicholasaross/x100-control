@@ -173,7 +173,8 @@ All dates are in 2026.
     - The price: when the bridge has started in standby, `/state` doesn't know the input and volume until a
       command sets or reads them.
     - Until the plug's first reading, up to a minute after the bridge starts, a command still asks the
-      projector.
+      projector. An "on" then can get "Can't tell if it's on, mate", as one did on 29 December, 55 s after the
+      bridge had been restarted. The projector was on.
   - A start by its remote is seen from the watts, and starts the 120 s hold.
   - **A command that comes while it starts waits until the projector takes commands,** since 28 December. By
     the watts it's on about 17 s after the start, but it answers only the power query until 40 to 43 s (67 s

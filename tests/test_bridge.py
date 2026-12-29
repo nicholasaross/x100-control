@@ -18,8 +18,6 @@ from .fakes import FakeShadow
 def make_inputs():
     defs = default_inputs()
     for d in defs:
-        if d.alexa == "HDMI 3":
-            d.code = 0x09
         if d.alexa == "MEDIA PLAYER":
             d.code = 0x1A
     return InputMap(defs)
@@ -75,7 +73,7 @@ def test_startup_publishes_state_and_inputs(srv, shadow):
     core.step()
     r = shadow.reported
     assert r["connected"] is True and r["power"] == "OFF"
-    assert [i["name"] for i in r["inputs"]] == ["HDMI 1", "HDMI 2", "HDMI 3", "MEDIA PLAYER"]
+    assert [i["name"] for i in r["inputs"]] == ["HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4", "MEDIA PLAYER"]
     assert r["inputs"][-1]["friendlyNames"] == ["Home", "Smart TV"]
     assert r["bridge"]["online"] is True and r["bridge"]["mode"] == "two-way"
 
@@ -140,7 +138,7 @@ def test_volume_while_off_is_not_in_operation(srv, shadow):
 
 def test_bad_values(srv, shadow):
     core = make_core(srv, shadow)
-    assert send(core, shadow, cmd(("input", "HDMI 4")))["code"] == "INVALID_VALUE"  # not learned yet
+    assert send(core, shadow, cmd(("input", "INPUT 1")))["code"] == "INVALID_VALUE"  # not learned yet
     assert send(core, shadow, cmd(("volume", 80)))["code"] == "VALUE_OUT_OF_RANGE"
     assert send(core, shadow, cmd(("power", "MAYBE")))["code"] == "INVALID_VALUE"
     assert send(core, shadow, cmd(("teleport", 1)))["code"] == "INVALID_DIRECTIVE"

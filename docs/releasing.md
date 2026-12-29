@@ -32,9 +32,14 @@ Ask Nick before you install a build.
   Terminal panel, as `ssh -t x100-controller@x100-pi.local 'rm -rf x100-control && unzip -q
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
+  - Leave it a minute before trying a command: until the plug's first reading, the bridge may not know if the projector
+    is on ([bridge.md](bridge.md)).
 - **The greetings go separately,** the first time and whenever a clip or a time changes. `scp -r greetings
   x100-controller@x100-pi.local:`, then in a tab of Nick's Terminal panel, for his password, the `sudo rsync` command
   in README.md (Greetings). It lets the `x100` user read them (on the Mac, only Nick can), and restarts just the
   listener. Its log should then say `greetings: 7 in /opt/x100-control/models/greetings`.
   - If a build goes in at the same time, put that `sudo rsync` first in the install's command. That's one password, and
     one restart. It worked on 29 December.
+- **A new line for `listener.env` or `bridge.env` can go in the same way:** `sudo -v`, then `sudo tee -a` if the file
+  doesn't have it yet, then `sudo deploy/install.sh`. `EXTRA_PHRASES` went in like that on 29 December. When a
+  setting is there twice, the first one counts.

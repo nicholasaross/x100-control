@@ -25,10 +25,15 @@ All dates are in 2026.
     command got (`command boosted +7 dB`; loud enough, and it isn't mentioned). From 1 to 27 December, half
     of the wakes with a command needed 7 dB or less, and half of the others 28 dB or more. At 10 dB or less
     were 33 of the 46 with a command, and 70 of the 1,331 without.
+  - Builds after e9ad9cd2 log how loud it was at its loudest (`peak -3 dB`; 0 is all the mic can give), and when no
+    command is caught, how loud whatever followed was. So a missed command can be told from a false wake, and from one
+    said too loud.
   - **It misses about 1 command in 11,** after waking. From 2 November to 27 December it caught 90. About 9
     more times it woke, caught nothing, and a second try within 17 s worked. 7 of those 9 were at 10 dB or
     less. Why isn't known, as no recordings are kept. In the same replay, `KWS_BOOST=2.5`,
-    `KWS_THRESHOLD=0.15` and `PREROLL=1.0` caught no more than the settings now (419 to 423 of 457).
+    `KWS_THRESHOLD=0.15` and `PREROLL=1.0` caught no more than the settings now (419 to 423 of 457). Nor does how
+    loud he was explain it. In each quarter of the range, from needing no boost to 13 dB or more, 19 to 30 were caught
+    and 2 missed (said again within 30 s).
   - `SAVE_CLIPS_DIR` keeps only 0.5 s before the wake word, which is too little to replay with `--wav`: only
     16 of 226 such clips woke it again. With 2 s kept, all 226 did.
 
@@ -95,25 +100,48 @@ All dates are in 2026.
 
 ## Phrases for inputs
 
-- **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). That hasn't been tried on the real
-  projector yet, and the code for HDMI 2 (0x07) is only from ViewSonic's documents.
-- **"Switch to HDMI one" and "switch to HDMI two" are the ones to say.** Tried on 29 December on the Mac, with 28 of its
-  voices, the real models and the default settings. How many were heard right, of the 28 (or of 27, for some over the
-  noise, as one didn't wake it):
+- **`EXTRA_PHRASES` can switch inputs by voice** (README.md, More commands). Nick's `listener.env` has had "switch to
+  HDMI one" and "two", and "projector HDMI one" and "two", since build e9ad9cd2 on 29 December.
+- **Nick's first try, that day:**
+  - With the projector on, "switch to HDMI two" and then "one" worked first time, with the thank-you.
+  - "HDMI three" got no answer. It had no phrase, and the bridge didn't know its code.
+  - From standby, "switch to HDMI two" got no answer 5 times. It woke each time, but caught no command, so nothing
+    reached the bridge. What happens from standby is still to be seen.
+  - Later it woke 3 more times and caught nothing. Two of those were probably "projector on", as the next try, "turn on
+    the projector", worked. So it wasn't stuck. On the Mac, his whole sequence in one go gave each of 28 voices the same
+    answer to "two" after the "off" as before it.
+- **Why it missed them isn't certain,** as no recordings are kept. The same 28 voices point to one likely cause, and
+  one possible one:
+  - **Likely: it hears letters, not meanings.** Asked to write down "HDMI two", the model mostly put "TOO" or "TO", and
+    only "TWO" counted. "HDMI" itself came out as "HDM I" or "AGE DMI".
+  - **Possible: he was too loud.** Distorted by being 12 dB too loud, "switch to HDMI …" went from 88% heard to 69%. On
+    and off lost only 4 to 7 points. But the log doesn't show it. 3 of the 5 misses were loud enough to need no boost,
+    and neither of the 2 it caught, which is too few to go by. On, off and restart were caught 6 times that day with
+    no boost.
+- **So builds after e9ad9cd2 listen for each spelling** (`SOUNDS_LIKE` in `commands.py`), with a lower bar, as the
+  model's belief is shared out between them. The share heard right, from about 28 takes of each phrase in quiet, and
+  twice that in the other two:
 
-  | Said | In quiet | Over noise, 20 dB down |
-  |---|---|---|
-  | "switch to HDMI one", "… two" | 25, 25 | 21, 12 |
-  | "projector HDMI one", "… two" | 26, 22 | 20, 15 |
-  | "projector input one", "… two" | 17, 17 | 13, 10 |
-  | "projector on", "projector off" | 26, 26 | 25, 24 |
-  | "turn on the projector", "turn off …" | 26, 28 | 16, 26 |
+  | Said | In quiet | Over noise, 20 dB down | Across an echoing room |
+  |---|---|---|---|
+  | "switch to HDMI one", … "four" | 88%, now 95% | 66%, now 81% | 59%, now 81% |
+  | of those, "… two" | 89%, now 96% | 52%, now 83% | 57%, now 89% |
+  | "projector HDMI one", … "four" | 85%, now 88% | 55%, now 57% | 59%, now 72% |
+  | "projector on", "turn on the projector" | 93% | 72% | 66% |
+  | "projector off", "turn the projector off" | 96% | 95% | 96% |
 
-  - "Projector HDMI two" was taken for "projector off" once in quiet, and once over noise.
-  - The phrases for inputs make next to no difference to on and off. Without them the last two rows are the same, but
-    for "projector on" over the noise: 26, not 25.
-  - With just "HDMI one" and "HDMI two" in the settings, to catch any wording, they were heard far less. And "projector
-    HDMI one" was taken for "projector on" 5 times in 28.
+  - On, off and restart are listened for exactly as before, and all ten of their phrases scored the same with and
+    without the new spellings.
+  - 12 dB too loud, "switch to HDMI …" now gets 88%, not 69%.
+  - In 42 minutes of ordinary talk, as if "Hey Jarvis" had just been heard, 23 bits were taken for a command, against 22
+    before. All were "projector off", from one passage about a projector and turning a light off. None was an input.
+  - A wider search (`KWS_PATHS=8` or more) caught a few more still. But it also took more talk for "off" (38 bits, not
+    23), and a few more "on"s, so it stays at 6.
+  - "Three" is taken for "four" now and then (3 in 137 "switch to"s), as "four" also counts when it's heard as "for".
+- **"Switch to HDMI …" is the one to say.** About 1 in 10 of "projector HDMI …" was taken for "projector off" (12 of 112
+  in quiet, through the whole listener), before the new spellings and since. Keep those phrases in the setting even so.
+  Without them, "projector HDMI one" was taken for "on" or "off" about 1 time in 3, not 1 in 20.
+  - "Projector input one" did worse than either. So did just "HDMI one" and "HDMI two", meant to catch any wording.
   - Spelling it out ("H D M I"), or `KWS_BOOST=2.5`, was no better.
 
 ## Speed, and the engines

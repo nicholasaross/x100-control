@@ -38,9 +38,10 @@ Nick first.
   answering means it's still in standby. If the answer to "on" or "off" is lost, find out what it did instead.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
 - **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status` and plain `trace` included. So it
-  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. While it may be
-  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`, `x100ctl probe` or
-  `x100-bridge --check`, which ask only the power query.
+  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. See from the plug
+  that it's on, too, before that or a script of your own asks it anything. While it may be booting, use only
+  `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`, `x100ctl probe` or `x100-bridge --check`,
+  which ask only the power query.
 
 **Any change to power handling needs a test** in `tests/test_power_quirks.py` that first shows the hazard in the
 simulator (`x100/mock.py`, in quirks mode), then shows it prevented.
@@ -130,7 +131,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `b36ad2db`, since 29 December.
+The build on the Pi is `e9ad9cd2`, since 29 December.
 
 ## Working with Nick
 
@@ -162,16 +163,20 @@ The build on the Pi is `b36ad2db`, since 29 December.
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
   standby.
-- **Switching inputs by voice isn't on the Pi yet.** Nick asked for it on 29 December. It needs a build with the
-  `queued_input` reply and the thank-you, and `EXTRA_PHRASES` in `listener.env` (README.md, More commands). It hasn't
-  been tried on the real projector: first with it on, then from standby.
+- **Switching inputs by voice works with the projector on,** for HDMI 1 and 2 (29 December). Still to try, once a build
+  after e9ad9cd2 is on the Pi:
+  - HDMI 3 and 4: that build knows their codes, but they need phrases in `EXTRA_PHRASES` (README.md, More commands).
+  - From standby. The listener missed all 5 tries, so nobody has heard "Righto. It'll switch over in about a minute."
+    That build should hear them better, but why it missed them isn't certain (`docs/listener.md`). If it still does, its
+    log now says how loud each was.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
 - **It misses about 1 command in 11,** after waking. Proposed to Nick on 27 December, not answered yet: the low
-  note only when nothing follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`).
+  note only when no command follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`). It would
+  have sounded for all 10 misses on 29 December.
 - **Not yet seen on the real projector:**
   - The waiting restart. Look for `backstop: … waiting until` in the bridge's log.
   - `x100-wifi-watch` against a real failure. Look in `journalctl -u x100-wifi-watch` after the Pi next drops off

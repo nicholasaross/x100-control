@@ -21,6 +21,7 @@ Each build's commit has the tag `build-<id>`.
 | `8f216d82` | 17 December, 13:32 | The waiting "on" |
 | `96c840f8` | 27 December, 09:04 | The voice and the chimes at 48 kHz |
 | `b36ad2db` | 29 December, 10:21 | The greetings, the power fixes and smaller things below, and a listener that ends if its mic goes as it loads, instead of sticking |
+| `e9ad9cd2` | 29 December, 11:26 | Spoken answers to a change of input. With it, phrases for HDMI 1 and 2 went into `listener.env` (`EXTRA_PHRASES`). Switching worked with the projector on; from standby, the listener missed it ([listener.md](listener.md)) |
 
 ## The hang test, 18 October to 5 December
 
@@ -83,8 +84,9 @@ Each build's commit has the tag `build-<id>`.
 Found in a review of the code, and fixed the same day with Nick's OK. Only the first is known to have happened on the real
 projector, as it did every time. The others were shown in the simulator. The fixes are in build b36ad2db. The first was
 seen as it was installed: the bridge started in standby, and asked the projector nothing before the "on" that started it
-14 minutes later. The others haven't been tried on the real one yet. The fourth can't come up in Nick's house, as his
-`listener.env` has no phrases for inputs (`EXTRA_PHRASES`). [bridge.md](bridge.md) says what the bridge does now.
+14 minutes later. The others haven't been tried on the real one yet. The fourth couldn't come up in Nick's house
+until the next build, as his `listener.env` had no phrases for inputs. [bridge.md](bridge.md) says what the bridge
+does now.
 
 1. **It questioned the projector in standby** as the bridge started, and after every power cut, though the plug's watts
    already said it was in standby. The first of the two hangs since 17 November came in a standby with such a reading.

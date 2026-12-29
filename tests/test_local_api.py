@@ -207,7 +207,7 @@ def test_state_returns_the_snapshot(bridge, srv):
     status, body, _ = call(api, "/state")
     assert status == 200
     assert body["power"] == "OFF" and body["connected"] is True
-    assert [i["name"] for i in body["inputs"]] == ["HDMI 1", "HDMI 2", "HDMI 3", "MEDIA PLAYER"]
+    assert [i["name"] for i in body["inputs"]] == ["HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4", "MEDIA PLAYER"]
 
 
 def test_504_when_the_core_does_not_get_to_it_and_then_it_never_does(srv):
