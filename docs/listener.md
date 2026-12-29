@@ -46,8 +46,9 @@ All dates are in 2026.
   - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
     there apart from the zip ([releasing.md](releasing.md)). The listener reads them as it starts.
   - They're made equally loud, with the highest peak among them where the spoken replies' is. At matching peaks they
-    differed by up to 5 dB. The gruff voice's own loudness was only estimated, with the same effect on the Mac's
-    voices, as the Pi was off the network: from 1 dB quieter to 3 dB louder than these.
+    differed by up to 5 dB. Measured on the Pi's own clips (29 December), the gruff voice is 3 dB louder than these by
+    the usual measure (LUFS), but half a dB quieter above 300 Hz, which is most of what a small speaker plays. So it
+    takes an ear beside the Jabra to say.
   - A greeting without its clip plays the rising notes (`chime_for`), and the log says why as it starts
     (`greetings: …`). Any other name it doesn't know plays the falling notes.
 
@@ -108,9 +109,9 @@ All dates are in 2026.
     the same). The check for a silent mic comes after that, so it never ran.
   - Tried on the Mac with PortAudio 19.6's own thread code: the old listener stuck, and ignored the signal to stop. The
     new one ended after 10 s. Closing the mic by then crashes the program, so it ends without tidying up.
-  - Not tried on the Pi yet. To try it: unplug the Jabra and plug it back in, unplug it again 15 s later, and plug it
-    in for good a minute after that. It should be listening within another minute, and the log should say `didn't
-    start within 10 s`.
+  - In build b36ad2db, installed at 10:21 on 29 December, but not tried on the Pi yet. To try it: unplug the Jabra and
+    plug it back in, unplug it again 15 s later, and plug it in for good a minute after that. It should be listening
+    within another minute, and the log should say `didn't start within 10 s`.
   - A build without the fix has stuck if the log's last lines are `Expression 'AlsaStart( stream, 0 )' failed` and
     `Expression 'alsa_snd_pcm_drop( stream->capture.pcm )' failed`, straight after `listening for "hey jarvis"`. To
     restart it, `sudo systemctl kill -s KILL x100-listener`: systemd starts it again 3 s later. It can't answer
