@@ -64,8 +64,9 @@ If it hangs, `docs/x100-4k.md` says how to recover it, and what to read first.
   `mosquitto_sub -h 127.0.0.1 -p 1884 -t x100-plug/status/switch:0 -C 1 -W 90`.
   - Don't update its firmware without a reason: its output stayed off afterwards.
   - Saving its MQTT page clears its broker password, and restarts it. Read `docs/pi-and-plug.md` first.
-- The Pi is on Wi-Fi only. If it doesn't answer, it may still be running: ask what Jarvis says before taking it
-  for dead. SSH to it by name, as the Mac knows its host key only as `x100-pi.local`.
+- The Pi is on Wi-Fi only. If it doesn't answer, ask Nick first: he may have unplugged it. Or it may still be
+  running, so ask what Jarvis says before taking it for dead. SSH to it by name, as the Mac knows its host key
+  only as `x100-pi.local`.
 - Only one program can have the serial port at a time. To use `x100ctl` on the Pi, first run
   `sudo systemctl stop x100-bridge`, then from `/opt/x100-control`:
   `sudo -u x100 .venv/bin/x100ctl --env-file bridge.env <command>`.
@@ -172,7 +173,7 @@ The build on the Pi is `96c840f8`, since 27 December.
 - **Not yet seen on the real projector:**
   - The waiting restart. Look for `backstop: … waiting until` in the bridge's log.
   - `x100-wifi-watch` against a real failure. Look in `journalctl -u x100-wifi-watch` after the Pi next drops off
-    the network. It did at about 17:00 on 28 December.
+    the network.
   - That the power query every 2 s is harmless while it boots. So far only a single power query during a boot is
     known to be fine. `x100ctl trace --power-only --interval 2` across a power-up would show it.
 - **A possible next step:** `X100_PLUG_STATE` on by default when a plug is set.
