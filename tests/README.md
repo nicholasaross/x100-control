@@ -84,8 +84,9 @@ Many of the tests measure real time. If one fails only now and then, find out wh
 * `test_listener.py` – the listener's state machine with fake engines (wake → command → dispatch,
   timeouts, cooldown, pre-roll, chimes muting the mic, level matching, the wake word resting while the
   spotter listens), mic formats (mono, 2-channel 32-bit, 48 kHz decimation, overruns), waiting for a
-  missing mic, settings, the `--wav` speed report, model checksums and the Pi power check. Needs numpy
-  and scipy; skipped without them.
+  missing mic, a mic that goes just before it's started (PortAudio never comes back from that, so the
+  program has to end), settings, the `--wav` speed report, model checksums and the Pi power check. Needs
+  numpy and scipy; skipped without them.
 * `test_voice_e2e.py` – real speech end to end (below), plus the real wake word's reset and thread
   settings. Skipped unless its models and voices are set up.
 * `test_lambda.py` – the optional Alexa route: directives through the Lambda, and full voice sessions

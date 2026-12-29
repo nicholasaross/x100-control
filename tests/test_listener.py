@@ -7,6 +7,8 @@ wake detector and spotter react to those, so each test is a short script of
 
 import os
 import stat
+import subprocess
+import sys
 import threading
 import time
 import wave
@@ -16,6 +18,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 
+from x100_listener import audio  # noqa: E402
 from x100_listener import main as lmain  # noqa: E402
 from x100_listener.audio import (FRAME, FRAME_SECONDS, RATE, FrameAssembler, MicError, MicSource,  # noqa: E402
                                  WavSource, read_wav, write_wav)
@@ -487,6 +490,86 @@ def test_a_mic_that_stops_delivering_raises():
     with pytest.raises(MicError, match="stopped delivering"):
         for _ in mic.frames():
             pass
+
+
+def test_a_mic_that_wont_start_is_a_mic_error():
+    class Gone(FakeStream):
+        def start(self):
+            raise RuntimeError("Error starting stream: Unanticipated host error")
+
+    mic = MicSource("Jabra", stream_factory=lambda **kw: Gone(None, **kw))
+    with pytest.raises(MicError, match="can't start Jabra: Error starting stream"):
+        next(mic.frames())
+
+
+def test_a_mic_that_has_started_is_left_to_it(monkeypatch):
+    """The time limit is only for starting it: past that, it would end the program."""
+    ended = []
+    monkeypatch.setattr(audio, "START_SECONDS", 1)
+    monkeypatch.setattr(os, "_exit", ended.append)
+    capture(np.zeros(RATE, dtype=np.int16), 0.5)
+    time.sleep(1.3)
+    assert ended == []
+
+
+SOUND_LIBRARY = '''
+"""Stands in for sounddevice on 29 December 2026: the mic can be opened, but it goes before it's started."""
+import atexit
+import threading
+
+JABRA = {"name": "Jabra", "max_input_channels": 1, "max_output_channels": 1, "default_samplerate": 48000.0}
+
+
+class InputStream:
+    stuck = False
+
+    def __init__(self, **settings):
+        pass
+
+    def start(self):
+        InputStream.stuck = True
+        self.stop()
+
+    def stop(self):
+        if InputStream.stuck:
+            threading.Event().wait()
+
+    close = stop
+
+
+def query_devices(device=None, kind=None):
+    return [JABRA] if kind is None else JABRA
+
+
+def check_input_settings(**settings):
+    pass
+
+
+check_output_settings = check_input_settings
+atexit.register(InputStream().close)  # the real one closes every stream as Python exits
+'''
+
+LISTENER = """
+import sys
+from unittest.mock import MagicMock
+from x100_listener import audio, main
+audio.START_SECONDS = float(sys.argv.pop(1))
+main.load_engines = lambda cfg: (MagicMock(), MagicMock())
+sys.exit(main.main())
+"""
+
+
+@pytest.mark.parametrize("args", [(), ("--test-mic",), ("--check",)], ids=["service", "test-mic", "check"])
+def test_the_listener_ends_if_the_mic_goes_just_before_it_starts(tmp_path, args):
+    """x100-listener as a program of its own, but for the engines and sounddevice. On 29 December 2026 the Jabra was
+    unplugged while the models loaded, and it stuck. It has to end, for systemd to start it again: it then waits for
+    the mic."""
+    (tmp_path / "sounddevice.py").write_text(SOUND_LIBRARY)
+    env = dict(os.environ, PYTHONPATH=str(tmp_path), MIC_DEVICE="Jabra", MODELS_DIR=str(tmp_path),
+               BRIDGE_URL="http://127.0.0.1:9")
+    out = subprocess.run([sys.executable, "-c", LISTENER, "0.5", *args], capture_output=True, text=True, timeout=20,
+                         env=env, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert out.returncode == 1 and "Jabra didn't start within 0.5 s (unplugged?)" in out.stderr, out.stdout + out.stderr
 
 
 def test_no_microphone_at_all_is_a_mic_error(monkeypatch):
