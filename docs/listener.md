@@ -98,15 +98,23 @@ All dates are in 2026.
   buffer is capped at 16000 samples, which gives identical scores.
 - **A missing mic:** the listener waits for it, and loads its models once the mic appears. If the mic goes while
   it's listening, it stops within 5 s, and systemd starts it again. That worked at 08:18 on 29 December.
-- **If the mic goes just as it starts listening, it sticks.** Not fixed yet. It then hears nothing until it's
-  restarted. Having the mic back shouldn't help, by the cause below.
-  - To restart it, `sudo systemctl kill -s KILL x100-listener`: systemd starts it again 3 s later. Stuck, it can't
-    answer `systemctl restart`, which takes 90 s then. Restarting the Pi works too.
-  - On 29 December the Jabra was plugged back in for 21 s, and went again while the listener was still loading its
-    models. 13 minutes later it had logged nothing more, and used no processor time. Restarting the Pi cured it.
-  - By PortAudio's source, starting the mic never returns (`self.stream.start()` in `audio.py`). PortAudio's own
-    thread fails, and ends without letting go of the lock that the listener's is waiting for (`CallbackThreadFunc`
-    in `pa_linux_alsa.c`: 19.6, which the Pi has, and 19.7 are the same). So the check for a silent mic, which
-    comes after it, never runs.
-  - How to tell: the log's last lines are `Expression 'AlsaStart( stream, 0 )' failed` and then `Expression
-    'alsa_snd_pcm_drop( stream->capture.pcm )' failed`, straight after `listening for "hey jarvis"`.
+- **If the mic goes just before it starts listening,** in the half minute while the models load, the listener ends
+  after 10 s (`START_SECONDS` in `audio.py`), and systemd starts it again. Until this fix (29 December), it stuck, and
+  heard nothing until it was restarted.
+  - It happened that morning. The Jabra was plugged back in for 21 s, and went again while the models loaded. 13
+    minutes later the listener had logged nothing more, and used no processor time. Restarting the Pi cured it.
+  - The cause: starting the mic never came back. PortAudio's own thread fails, and ends without letting go of the lock
+    that the listener's is waiting for (`CallbackThreadFunc` in `pa_linux_alsa.c`: 19.6, which the Pi has, and 19.7 are
+    the same). The check for a silent mic comes after that, so it never ran.
+  - Tried on the Mac with PortAudio 19.6's own thread code: the old listener stuck, and ignored the signal to stop. The
+    new one ended after 10 s. Closing the mic by then crashes the program, so it ends without tidying up.
+  - Not tried on the Pi yet. To try it: unplug the Jabra and plug it back in, unplug it again 15 s later, and plug it
+    in for good a minute after that. It should be listening within another minute, and the log should say `didn't
+    start within 10 s`.
+  - A build without the fix has stuck if the log's last lines are `Expression 'AlsaStart( stream, 0 )' failed` and
+    `Expression 'alsa_snd_pcm_drop( stream->capture.pcm )' failed`, straight after `listening for "hey jarvis"`. To
+    restart it, `sudo systemctl kill -s KILL x100-listener`: systemd starts it again 3 s later. It can't answer
+    `systemctl restart`, which takes 90 s then.
+  - That was the only time from 2 November to 29 December that it went silent when it should have been listening: its
+    `stats:` lines come every 10 minutes. So there's no systemd watchdog. If it ever sticks some other way, that's what
+    to add. It would have to allow for the wait for a missing mic, and for about 30 s of loading.

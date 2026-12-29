@@ -7,7 +7,9 @@ ESP32 board streaming over Wi-Fi, say) can be added without touching it.
 from __future__ import annotations
 
 import logging
+import os
 import queue
+import sys
 import threading
 import wave
 from typing import Any, Callable, Iterator, List, Optional, Protocol, Tuple, Union
@@ -20,10 +22,11 @@ RATE = 16000
 FRAME = 1280                     # samples per frame
 FRAME_SECONDS = FRAME / RATE     # 0.08
 CANDIDATE_RATES = (16000, 48000, 32000, 96000)
+START_SECONDS = 10.0             # to start a mic: PortAudio gives itself 1, so by then it's stuck (MicSource._start)
 
 
 class MicError(RuntimeError):
-    """The microphone can't be opened, or stopped delivering audio."""
+    """The microphone can't be opened or started, or stopped delivering audio."""
 
 
 class AudioSource(Protocol):
@@ -313,10 +316,31 @@ class MicSource:
     def overruns(self) -> int:
         return self._overruns
 
+    def _start(self) -> None:
+        """Start the stream, or end the program if that hasn't come back within START_SECONDS.
+
+        If the mic has gone since it was opened, PortAudio can stick here for good: its own thread fails, and ends with
+        the lock that this one then waits for. Nothing can free it, and closing the stream would wait too, or crash. So
+        there's no error to raise, and no tidying up: the program ends there and then, and systemd starts it again."""
+        def give_up() -> None:
+            log.error("%s didn't start within %g s (unplugged?)", self.name, START_SECONDS)
+            sys.stdout.flush()
+            os._exit(1)
+
+        timer = threading.Timer(START_SECONDS, give_up)
+        timer.daemon = True
+        timer.start()
+        try:
+            self.stream.start()
+        except Exception as exc:  # sounddevice raises PortAudioError
+            raise MicError(f"can't start {self.name}: {exc}") from exc
+        finally:
+            timer.cancel()
+
     def frames(self) -> Iterator[np.ndarray]:
         if self._closed.is_set():
             return
-        self.stream.start()
+        self._start()
         idle = 0
         while not self._closed.is_set():
             try:

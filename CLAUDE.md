@@ -165,8 +165,8 @@ The build on the Pi is `96c840f8`, since 27 December.
 - **The five power fixes of 28 December, and the four smaller ones of 29 December, aren't on the Pi yet**
   (`docs/history.md`). They need a new build and Nick's OK. None has been tried on the real projector: an input asked
   for from standby is the one to try, as that never worked.
-- **The listener sticks if the mic goes just as it starts listening.** It then hears nothing until it's restarted. It
-  happened on 29 December, as the Jabra was being reconnected. Not fixed yet (`docs/listener.md`).
+- **Nor is the fix for a listener that sticks,** if the Jabra goes in the half minute while it loads. Until then,
+  restart the Pi if that happens. `docs/listener.md` says how to try the fix.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
