@@ -38,9 +38,10 @@ Nick first.
   answering means it's still in standby. If the answer to "on" or "off" is lost, find out what it did instead.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
 - **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status` and plain `trace` included. So it
-  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. While it may be
-  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`, `x100ctl probe` or
-  `x100-bridge --check`, which ask only the power query.
+  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. See from the plug
+  that it's on, too, before that or a script of your own asks it anything. While it may be booting, use only
+  `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`, `x100ctl probe` or `x100-bridge --check`,
+  which ask only the power query.
 
 **Any change to power handling needs a test** in `tests/test_power_quirks.py` that first shows the hazard in the
 simulator (`x100/mock.py`, in quirks mode), then shows it prevented.
@@ -162,16 +163,20 @@ The build on the Pi is `e9ad9cd2`, since 29 December.
 - **Only one of the power fixes of 28 and 29 December has been seen on the real projector** (`docs/history.md`): the
   bridge started in standby, and asked it nothing. The rest are for rare faults, or for an input asked for from
   standby.
-- **Switching inputs by voice hasn't been tried on the real projector.** It's been on the Pi since 29 December: "switch
-  to HDMI one" and "switch to HDMI two". First with the projector on, then from standby. If "two" goes to the wrong
-  input, its code (0x07) is wrong: it's only from ViewSonic's documents. `x100ctl learn-inputs` finds the right one.
+- **Switching inputs by voice works with the projector on,** for HDMI 1 and 2 (29 December). Still to try, once a build
+  after e9ad9cd2 is on the Pi:
+  - HDMI 3 and 4: that build knows their codes, but they need phrases in `EXTRA_PHRASES` (README.md, More commands).
+  - From standby. The listener missed all 5 tries, so nobody has heard "Righto. It'll switch over in about a minute."
+    That build should hear them better, but why it missed them isn't certain (`docs/listener.md`). If it still does, its
+    log now says how loud each was.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
 - **It misses about 1 command in 11,** after waking. Proposed to Nick on 27 December, not answered yet: the low
-  note only when nothing follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`).
+  note only when no command follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`). It would
+  have sounded for all 10 misses on 29 December.
 - **Not yet seen on the real projector:**
   - The waiting restart. Look for `backstop: … waiting until` in the bridge's log.
   - `x100-wifi-watch` against a real failure. Look in `journalctl -u x100-wifi-watch` after the Pi next drops off
