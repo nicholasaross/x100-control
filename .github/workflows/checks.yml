@@ -1,0 +1,38 @@
+# The linters and the tests, as tests/README.md runs them by hand: on every pull request, and on main, which
+# is what gets released to the Pi. Nothing here touches the Pi or the projector.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linters:
+    name: Linters
+    runs-on: ubuntu-26.04 # its shellcheck is 0.11.0
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run ruff==0.17.8 check --select E4,E7,E9,F .
+      - run: shellcheck deploy/*.sh tools/*.sh alexa/infra/*.sh
+        if: ${{ !cancelled() }} # even if ruff found something
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.14.0
+      - run: uv venv -p 3.11 .venv311
+      - run: uv pip install -p .venv311/bin/python -e '.[test]' numpy scipy
+      # -rfEs: name the tests that fail, and say why any are skipped.
+      - run: .venv311/bin/python -m pytest -q -rfEs -n 12

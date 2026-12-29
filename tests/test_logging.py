@@ -448,6 +448,8 @@ def test_the_recorder_writes_a_line_for_each_message_and_publishes_nothing(plug_
         plug.send("online", b"false")
         assert wait_for(lambda: "online false" in lines, limit=5)
         assert any(m.startswith("switch:0 output=on watts=12.0") for m in lines)
+        # The broker sends the plug its own copies, and the last can come after the recorder's.
+        assert wait_for(lambda: f"{PREFIX}/online" in plug.seen, limit=5)
         assert set(plug.seen) == {f"{PREFIX}/status/switch:0", f"{PREFIX}/online"}  # nothing of its own
     finally:
         stop.set()

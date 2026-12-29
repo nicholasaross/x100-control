@@ -165,7 +165,7 @@ def test_the_spoken_replies_are_left_alone(tmp_path, result, say, reply):
 def test_with_the_real_bridge_and_a_simulated_projector(tmp_path):
     """A hello for "on", and "Righto..." for an "off" that has to wait after the start. A goodbye once it needn't."""
     greetings = at(make_greetings(tmp_path), "22:00")
-    with MockServer(warmup=0.6, cooldown=0.4, quirks=True) as srv:
+    with MockServer(warmup=1.2, cooldown=0.4, quirks=True) as srv:
         core = bridge(srv, start_hold_seconds=3.0)
         try:
             with LocalApi(core, "127.0.0.1:0", TOKEN, timeout=8) as api:
