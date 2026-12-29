@@ -8,7 +8,7 @@
 #   sudo deploy/install.sh --alexa       add the optional Alexa link to the bridge (alexa/README.md)
 #
 # Options combine (--bridge --alexa). Safe to run again to upgrade: bridge.env,
-# listener.env, config/, models and clips are kept.
+# listener.env, any copies of them (*.env.bak-*), config/, models and clips are kept.
 #
 #   /opt/x100-control/              the code (owned by root)
 #   /opt/x100-control/.venv         Python 3.11 with the packages
@@ -100,7 +100,8 @@ if [ "$SRC" != "$PREFIX" ]; then
   # Per-install state is excluded, so --delete never touches it.
   rsync -a --delete \
     --exclude '/.venv' --exclude '/.python' --exclude '/models' --exclude '/clips' \
-    --exclude '/listener.env' --exclude '/bridge.env' --exclude '/config' --exclude '/certs' \
+    --exclude '/listener.env' --exclude '/bridge.env' --exclude '/*.env.bak-*' \
+    --exclude '/config' --exclude '/certs' \
     --exclude '__pycache__' --exclude '*.egg-info' --exclude '/build' \
     "$SRC"/ "$PREFIX"/
 fi
@@ -154,13 +155,14 @@ if [ "$listener" -eq 1 ]; then
   fi
 fi
 
-bridge_ready=0 serial_note=""
+bridge_ready=0 serial_note="" new_bridge=0 new_listener=0   # new_: its settings are made by this run
 if [ "$bridge" -eq 1 ]; then
   step "Bridge settings"
   mkdir -p "$PREFIX/config"
   chown "$SERVICE_USER:$SERVICE_USER" "$PREFIX/config"
   env_file="$PREFIX/bridge.env"
   if [ ! -f "$env_file" ]; then
+    new_bridge=1
     install -m 640 -o root -g "$SERVICE_USER" "$PREFIX/deploy/bridge.env.example" "$env_file"
     # The projector link: a USB serial adapter if there is one (or the default, when this
     # machine does everything), otherwise left for you to fill in.
@@ -200,6 +202,7 @@ if [ "$listener" -eq 1 ]; then
   step "Listener settings"
   env_file="$PREFIX/listener.env"
   if [ ! -f "$env_file" ]; then
+    new_listener=1
     install -m 640 -o root -g "$SERVICE_USER" "$PREFIX/deploy/listener.env.example" "$env_file"
     echo "created $env_file"
   fi
@@ -272,15 +275,29 @@ if [ "${#started[@]}" -gt 0 ]; then
   for unit in "${started[@]}"; do watch+=" -u $unit"; done
   echo "Running: ${started[*]}. Watch them with: journalctl -f$watch"
 fi
-cat <<EOF
+
+# What to do next: only when setting it up. After an upgrade there's nothing to do, and the fewer
+# questions the projector is asked, the better.
+no_token=0
+if [ "$listener" -eq 1 ] && ! grep -Eq '^BRIDGE_TOKEN=.+' "$PREFIX/listener.env"; then
+  no_token=1
+fi
+steps_bridge=$((bridge && (new_bridge || !bridge_ready)))
+steps_listener=$((listener && (new_listener || no_token)))
+if [ "$steps_bridge" -eq 1 ] || [ "$steps_listener" -eq 1 ]; then
+  cat <<EOF
 
 Next steps (from $PREFIX). Only one program can use the serial port or the mic at a
 time, so stop a service before using its device by hand, and start it again after.
 EOF
-if [ "$bridge" -eq 1 ]; then
+elif [ "$alexa" -eq 0 ]; then
+  echo "Your settings were kept, and there's nothing more to do."
+fi
+if [ "$steps_bridge" -eq 1 ]; then
   cat <<EOF
 
-  The projector (RS-232: Setting > Advanced Settings > RS-232 Control > On):
+  The projector (RS-232: Setting > Advanced Settings > RS-232 Control > On). If its mains power has
+  been off, leave it for 5 minutes first: while it boots, anything but probe hangs it.
     sudo systemctl stop x100-bridge
     sudo -u $SERVICE_USER .venv/bin/x100ctl --env-file bridge.env probe
     sudo -u $SERVICE_USER .venv/bin/x100ctl --env-file bridge.env learn-inputs     # optional
@@ -293,8 +310,8 @@ EOF
     echo "    The listener's BRIDGE_TOKEN is this bridge's LOCAL_API_TOKEN: sudo grep TOKEN $PREFIX/bridge.env"
   fi
 fi
-if [ "$listener" -eq 1 ]; then
-  if [ "$local_bridge" -eq 0 ] && ! grep -Eq '^BRIDGE_TOKEN=.+' "$PREFIX/listener.env"; then
+if [ "$steps_listener" -eq 1 ]; then
+  if [ "$local_bridge" -eq 0 ] && [ "$no_token" -eq 1 ]; then
     cat <<EOF
 
   Point the listener at the bridge first: sudo nano $PREFIX/listener.env

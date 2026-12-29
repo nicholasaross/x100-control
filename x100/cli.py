@@ -17,6 +17,11 @@ Examples::
 
 Settings come from ./bridge.env (or --env-file), then X100_* environment
 variables, then flags -- so the bridge and x100ctl share one config file.
+
+While the projector boots, for a few minutes after its mains power comes back,
+anything but its power query hangs it. ``probe`` (over RS-232), ``listen`` and
+``trace --power-only`` are safe at any time. The rest ask you first whether it
+has had power for 5 minutes, unless you say so with ``--yes``.
 """
 
 from __future__ import annotations
@@ -52,6 +57,9 @@ EXTRA_PROBE_PORTS = [
     (5000, "vController"),
 ]
 BAUD_RATES = [115200, 9600, 19200, 38400, 57600]
+CAREFUL = """\
+Careful: this sends the projector more than its power query. While it boots, for a few minutes after its mains
+power comes back, that hangs it until it's switched off at the wall. In standby it can too, now and then."""
 
 
 def env(name: str, default: Optional[str] = None) -> Optional[str]:
@@ -76,6 +84,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--pjlink-password", default=env("X100_PJLINK_PASSWORD"))
     ap.add_argument("-v", "--verbose", action="store_true", help="log every TX/RX frame")
     ap.add_argument("--env-file", help="settings file (default: ./bridge.env if present)")
+    ap.add_argument("-y", "--yes", action="store_true",
+                    help="the projector has had mains power for 5 minutes or more, so don't ask (see above)")
     ap.add_argument("--version", action="version", version=version_line(),
                     help="show which release is installed, then exit")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -124,6 +134,35 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # ---------------------------------------------------------------------------
+
+
+def only_asks_about_power(args) -> bool:
+    """Whether it sends the projector nothing but its power query, which it answers at any time, booting or not."""
+    if args.cmd == "trace":
+        return args.power_only and not args.action
+    if args.cmd == "probe":  # over the LAN it tries PJLink too, and at the wrong speed even the power query is noise
+        return not args.host and not args.scan_baud
+    return args.cmd == "listen"
+
+
+def may_go_ahead(args) -> bool:
+    """Only whoever runs this can say whether the projector may still be booting: it answers its power query with "on"
+    then too."""
+    if args.yes or only_asks_about_power(args):
+        return True
+    print(CAREFUL, file=sys.stderr)
+    if not sys.stdin.isatty():
+        print("Nothing sent. If it has had mains power for 5 minutes or more, say so with --yes, before the "
+              f"command: x100ctl --yes {args.cmd}", file=sys.stderr)
+        return False
+    print("Has it had mains power for 5 minutes or more? [y/N] ", end="", file=sys.stderr, flush=True)
+    try:
+        if sys.stdin.readline().strip().lower() in ("y", "yes"):
+            return True
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+    print("Nothing sent. Meanwhile `x100ctl listen` and `x100ctl trace --power-only` are safe.", file=sys.stderr)
+    return False
 
 
 def open_projector(args) -> Projector:
@@ -490,7 +529,7 @@ def check_port(host: str, port: int, timeout: float = 1.5) -> str:
 
 
 def probe_viewsonic(proj: Projector) -> Tuple[bool, str]:
-    """Returns (two_way, summary)."""
+    """Returns (two_way, summary). Only sends the power query, as the projector may be booting (see may_go_ahead)."""
     try:
         frame = proj.exchange(p.POWER_STATUS.encode(), expect_reply=True, timeout=3.0)
     except Unreachable as exc:
@@ -501,11 +540,8 @@ def probe_viewsonic(proj: Projector) -> Tuple[bool, str]:
     assert frame is not None
     if frame.is_reply:
         state = p.POWER_FROM_VALUE.get(frame.value, PowerState.UNKNOWN)
-        described = state.value
-        if state == PowerState.ON:  # the X100-4K says ON in standby too: ask the questions that tell
-            reading, _ = try_call(proj.power_reading)
-            described = reading.describe() if reading else described
-        return True, f"two-way OK -- power is {described} (reply {frame.raw.hex(' ')})"
+        note = ", which an X100-4K says in standby too" if state == PowerState.ON else ""
+        return True, f"two-way OK -- power is {state.value}{note} (reply {frame.raw.hex(' ')})"
     return True, f"answered: {p.describe(frame)} ({frame.raw.hex(' ')})"
 
 
@@ -596,6 +632,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     inputs = InputMap.load(args.inputs)
+    if args.cmd != "pjlink" and not may_go_ahead(args):
+        return 2
 
     if args.cmd == "pjlink":
         host = args.pjlink_host or args.host

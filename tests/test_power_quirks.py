@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -551,10 +552,10 @@ def test_the_remote_is_noticed_on_and_off_when_standby_polls_ask_everything(x100
 # ---------------------------------------------------------------------------- x100ctl
 
 
-def run_x100ctl(*args):
+def run_x100ctl(*args, module="x100", stdin=subprocess.DEVNULL, **settings):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("X100_", "AWS_IOT", "LOCAL_API"))}
-    return subprocess.run([sys.executable, "-m", "x100", *args], cwd=ROOT, capture_output=True, text=True,
-                          timeout=60, env=env)
+    return subprocess.run([sys.executable, "-m", module, *args], cwd=ROOT, stdin=stdin, capture_output=True, text=True,
+                          timeout=60, env=dict(env, **settings))
 
 
 def test_x100ctl_status_and_trace_on_an_x100():
@@ -564,15 +565,17 @@ def test_x100ctl_status_and_trace_on_an_x100():
     from x100.mock import MockSerial
 
     with MockSerial(warmup=3.0, cooldown=0.3, quirks=True) as m:
-        status = run_x100ctl("--serial", m.path, "--timeout", "0.5", "status")
+        status = run_x100ctl("--serial", m.path, "--timeout", "0.5", "--yes", "status")
         assert status.returncode == 0, status.stdout + status.stderr
         assert "power:   OFF (standby: its power query says ON" in status.stdout
         assert "light source hours: only while it's on" in status.stdout
-        on = run_x100ctl("--serial", m.path, "--timeout", "0.5", "trace", "on", "--interval", "0.2", "--settle", "1")
+        on = run_x100ctl("--serial", m.path, "--timeout", "0.5", "--yes", "trace", "on", "--interval", "0.2",
+                         "--settle", "1")
         assert on.returncode == 0, on.stdout + on.stderr
         assert on.stdout.splitlines()[0].startswith("before    standby   power ON")
         assert "  looks like:    starting t+" in on.stdout and "settled" in on.stdout
-        off = run_x100ctl("--serial", m.path, "--timeout", "0.5", "trace", "off", "--interval", "0.2", "--settle", "1")
+        off = run_x100ctl("--serial", m.path, "--timeout", "0.5", "--yes", "trace", "off", "--interval", "0.2",
+                          "--settle", "1")
         assert off.returncode == 0, off.stdout + off.stderr
         assert "  looks like:    standby t+" in off.stdout and "settled" in off.stdout
         assert "  power query:   ON t+" in off.stdout
@@ -596,6 +599,70 @@ def test_x100ctl_listen_sends_nothing_and_trace_can_ask_only_about_power():
         assert trace.returncode == 0, trace.stdout + trace.stderr
         assert "answers   power ON        input not asked" in trace.stdout
         assert set(m.state.log) == {"R 11 00"}
+
+
+@pytest.fixture
+def booting():
+    """An X100-4K on RS-232 whose mains power has just come back: anything but the power query hangs it."""
+    pytest.importorskip("serial")
+    if not hasattr(os, "openpty"):
+        pytest.skip("needs pseudo-terminals")
+    from x100.mock import MockSerial
+
+    with MockSerial(warmup=1.2, cooldown=0.4, quirks=True) as m:
+        m.state.hang_if_asked_while_booting, m.state.boot_seconds = True, 60
+        m.state.unplug()
+        yield m
+
+
+def test_x100ctl_status_while_it_boots_hangs_it(booting):
+    """The hazard, for whoever says that it has had power for 5 minutes when it hasn't. Up to December 2026 nothing asked
+    them, and `probe` and `x100-bridge --check` did the same. install.sh suggested `probe` after every install."""
+    status = run_x100ctl("--serial", booting.path, "--timeout", "0.5", "--yes", "status")
+    assert status.returncode == 0 and booting.state.hung
+
+
+def test_probe_and_the_bridges_check_are_safe_while_it_boots(booting):
+    """What's run to see whether it answers at all asks only about its power."""
+    probe = run_x100ctl("--serial", booting.path, "probe")
+    assert probe.returncode == 0, probe.stdout + probe.stderr
+    assert "two-way OK -- power is ON, which an X100-4K says in standby too" in probe.stdout
+    check = run_x100ctl("--check", module="x100_bridge", X100_SERIAL=booting.path, LOCAL_API_BIND="127.0.0.1:0")
+    assert check.returncode == 0, check.stdout + check.stderr
+    assert "reachable -- power ON (an X100-4K says so in standby too)" in check.stdout
+    assert booting.state.log == ["R 11 00 (booting)"] * 2 and not booting.state.hung
+
+
+@pytest.mark.parametrize("command", [
+    "status", "watch", "trace", "trace on --power-only", "on", "off --wait", "input HDMI1", "volume +1", "mute on",
+    "key 0x92", "learn-inputs", "raw 07140005003400001100", "probe --scan-baud"])
+def test_x100ctl_sends_nothing_more_until_told_it_has_had_power_a_while(booting, command):
+    out = run_x100ctl("--serial", booting.path, *command.split())
+    assert out.returncode == 2 and out.stdout == "", out.stdout + out.stderr
+    assert "Careful: this sends the projector more than its power query" in out.stderr
+    assert f"before the command: x100ctl --yes {command.split()[0]}\n" in out.stderr
+    assert booting.state.log == [] and not booting.state.hung
+
+
+@pytest.mark.parametrize("typed, goes_ahead", [("y", True), ("Yes", True), ("n", False), ("", False)])
+def test_x100ctl_asks_whoever_is_at_the_terminal(typed, goes_ahead):
+    pytest.importorskip("serial")
+    if not hasattr(os, "openpty"):
+        pytest.skip("needs pseudo-terminals")
+    from x100.mock import MockSerial
+
+    keyboard, terminal = os.openpty()
+    try:
+        os.write(keyboard, typed.encode() + b"\n")
+        with MockSerial(warmup=1.2, cooldown=0.4, quirks=True) as m:
+            out = run_x100ctl("--serial", m.path, "--timeout", "0.5", "status", stdin=terminal)
+            assert "Has it had mains power for 5 minutes or more? [y/N] " in out.stderr
+            assert out.returncode == (0 if goes_ahead else 2) and bool(m.state.log) == goes_ahead
+            assert ("power:   OFF (standby" in out.stdout) == goes_ahead
+            assert ("Nothing sent. Meanwhile `x100ctl listen`" in out.stderr) != goes_ahead
+    finally:
+        os.close(keyboard)
+        os.close(terminal)
 
 
 # ---------------------------------------------------------------------------- changes of mind
@@ -3431,3 +3498,87 @@ def test_a_bridge_restarted_in_the_middle_of_a_restart_finishes_it_safely(x100, 
     finally:
         plug.stop()
         again.stop()
+
+
+# ---------------------------------------------------------------------------- a command whose caller has given up
+
+
+@contextmanager
+def kept_busy(core):
+    """The bridge's loop held up in a poll, as by a projector that's slow to answer: it gets to nothing else until
+    this is over."""
+    held, carry_on = threading.Event(), threading.Event()
+    real = core.poll
+
+    def slow():
+        held.set()
+        carry_on.wait(10)
+        core.poll = real
+        real()
+
+    core.poll = slow
+    for _ in range(100):  # a poll that was under way sets the time of the next one as it ends
+        core._next_poll = 0.0
+        if held.wait(0.05):
+            break
+    assert held.is_set()
+    try:
+        yield
+    finally:
+        carry_on.set()
+
+
+def its_remote_starts_it(srv):
+    with srv.state.lock:
+        srv.state.turn_on()
+    assert mock_power(srv) == PowerState.WARMING
+
+
+def test_an_on_that_goes_out_late_can_hang_it(x100):
+    """The hazard. The bridge is busy, so an "on" waits its turn. Its caller is told that it failed, and starts the
+    projector with its remote instead. Then the bridge gets to the "on" and sends it, as it last saw the projector in
+    standby: a second "on" as it starts, which may hang it (not seen in any trace: MockState.hang_if_on_while_starting).
+    So it was for the local API's callers up to December 2026. Here it's sent as from MQTT, which has nobody waiting."""
+    x100.state.hang_if_on_while_starting = True
+    core = bridge(x100)
+    try:
+        with kept_busy(core):
+            core.submit({"id": "late", "ops": ON})
+            its_remote_starts_it(x100)
+        assert wait_for(lambda: x100.state.hung, limit=3) and len(writes(x100, "W 11 00")) == 1
+    finally:
+        core.stop()
+
+
+@pytest.mark.parametrize("value", ["ON", "OFF"])
+def test_a_command_reported_as_failed_never_goes_out_later(x100, caplog, value):
+    x100.state.hang_if_on_while_starting = True
+    x100.state.power = before = PowerState.OFF if value == "ON" else PowerState.ON
+    core = bridge(x100, expect=before)
+    try:
+        with kept_busy(core):
+            with pytest.raises(TimeoutError, match="so it has dropped it: nothing was sent"):
+                core.submit_and_wait([{"op": "power", "value": value}], timeout=0.3)
+            if value == "ON":
+                its_remote_starts_it(x100)
+        assert wait_for(lambda: "its caller had given up by then" in caplog.text, limit=3)
+        carries_on = core.submit_and_wait([{"op": "input", "value": "no such input"}])
+        assert carries_on["code"] == "INVALID_VALUE" and core._waiters == {}
+        assert wait_for(lambda: mock_power(x100) == PowerState.ON, limit=3)  # started by its remote, or never off
+        assert writes(x100, "W") == [] and not x100.state.hung
+    finally:
+        core.stop()
+
+
+def test_a_command_begun_as_its_time_runs_out_is_answered_with_what_came_of_it(x100):
+    """It's too late to drop, so its caller waits a little longer, rather than hear that it failed when it hasn't."""
+    core = bridge(x100)
+    real = core.proj.power_on
+    core.proj.power_on = lambda: (time.sleep(1.0), real())
+    try:
+        started = time.monotonic()
+        result = core.submit_and_wait(ON, timeout=0.9)
+        assert result["ok"] and time.monotonic() - started > 0.9
+        assert mock_power(x100) in (PowerState.WARMING, PowerState.ON) and core._waiters == {}
+    finally:
+        core.stop()

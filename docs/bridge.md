@@ -118,6 +118,16 @@ All dates are in 2026.
   - If nothing came of it, the command was lost. The caller hears "That didn't work. Have a look at the log.",
     and can ask again at once. It isn't taken for a hang, so the backstop leaves it alone.
   - It isn't known to have happened on the real projector: it was found by reading the code.
+- **Drops a command once its caller has been told it failed,** since 29 December. The local API gives the
+  bridge 10 s to get to a command (`LOCAL_API_TIMEOUT`), as it may be busy. Before, a command that ran out of
+  time stayed in the queue, and went out when the bridge got to it, up to a minute after it was asked for.
+  - In the simulator, an "on" went out like that while the projector's remote was starting it: a second "on" as
+    it starts, which the rule above is there to prevent.
+  - If the bridge has begun on it by then, it has another 10 s to finish, so the listener hears what came of it.
+    The listener waits 25 s (`BRIDGE_TIMEOUT`), longer than both. It used to wait 10 s too, so it gave up just
+    before the bridge's own answer came, and said it couldn't reach the bridge.
+  - A command from Alexa has nobody waiting here, so it still goes by its age (`CMD_MAX_AGE`, 60 s).
+  - This one was found by reading the code too.
 
 ## Reading the plug
 
@@ -181,6 +191,9 @@ All dates are in 2026.
     - "On" from standby and "off" from on still go straight out, and "off" while it's going off still gets
       "ok". They need no answer, and in standby the questions are the risk.
     - A reading from before the bridge's own "on" or "off" doesn't overrule it.
+    - Gaps that long are rare. In 38 days of readings, from 17 November to 29 December, there were five, of 93 to
+      96 s: 18 s in all past the 90. Longer ones were outages: 9 minutes on 6 December, the evening the plug was set
+      up for the backstop, the Wi-Fi's from 15 to 17 December, and the Pi being off from 27 to 29 December.
     - What's left: within those 90 s, the bridge doesn't know what the remote has done.
   - With no reading for 180 s (`plug_stale_seconds`), it asks the projector of its own accord too, as without
     the plug, and logs that. First it asks only the power query, and the rest after the usual quiet: if the

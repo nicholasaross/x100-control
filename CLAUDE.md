@@ -37,9 +37,10 @@ Nick first.
 - **Never resend "on".** Hung, it acknowledges "on" but doesn't start. Two seconds after an "on", volume still
   answering means it's still in standby. If the answer to "on" or "off" is lost, find out what it did instead.
 - **Any off or restart of the plug is a power cut for the projector.** Leave it alone for 5 minutes afterwards.
-- **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status`, `probe` and plain `trace`
-  included. So does `x100-bridge --check`. While the projector may be booting, use only `x100ctl listen`,
-  which sends nothing, or `x100ctl trace --power-only`.
+- **`x100ctl` needs the bridge stopped, and most of it asks everything,** `status` and plain `trace` included. So it
+  first asks whether the projector has had power for 5 minutes: use `--yes` only if you know it has. While it may be
+  booting, use only `x100ctl listen`, which sends nothing, or `x100ctl trace --power-only`. `x100ctl probe` and
+  `x100-bridge --check` are safe then too, but not in the build on the Pi now: up to 96c840f8, they ask everything.
 
 **Any change to power handling needs a test** in `tests/test_power_quirks.py` that first shows the hazard in the
 simulator (`x100/mock.py`, in quirks mode), then shows it prevented.
@@ -64,8 +65,9 @@ If it hangs, `docs/x100-4k.md` says how to recover it, and what to read first.
   `mosquitto_sub -h 127.0.0.1 -p 1884 -t x100-plug/status/switch:0 -C 1 -W 90`.
   - Don't update its firmware without a reason: its output stayed off afterwards.
   - Saving its MQTT page clears its broker password, and restarts it. Read `docs/pi-and-plug.md` first.
-- The Pi is on Wi-Fi only. If it doesn't answer, it may still be running: ask what Jarvis says before taking it
-  for dead. SSH to it by name, as the Mac knows its host key only as `x100-pi.local`.
+- The Pi is on Wi-Fi only. If it doesn't answer, ask Nick first: he may have unplugged it. Or it may still be
+  running, so ask what Jarvis says before taking it for dead. SSH to it by name, as the Mac knows its host key
+  only as `x100-pi.local`.
 - Only one program can have the serial port at a time. To use `x100ctl` on the Pi, first run
   `sudo systemctl stop x100-bridge`, then from `/opt/x100-control`:
   `sudo -u x100 .venv/bin/x100ctl --env-file bridge.env <command>`.
@@ -155,15 +157,16 @@ The build on the Pi is `96c840f8`, since 27 December.
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-28)
+## Open items (as of 2026-12-29)
 
 - **The greetings aren't on the Pi yet,** and nobody has heard them on the Jabra. They need a build with
   `greetings.py`, and then the clips (`docs/releasing.md`). Then Nick is to say whether they're as loud as the
   gruff voice.
-- **The five power fixes of 28 December aren't on the Pi yet** (`docs/history.md`). They need a new build and Nick's OK.
-  None has been tried on the real projector: an input asked for from standby is the one to try, as that never worked.
-  And look for the longest gap between the plug's readings (`x100-plug-recorder`): past 90 s, a command asks the
-  projector first, so gaps that long should be rare.
+- **The five power fixes of 28 December, and the four smaller ones of 29 December, aren't on the Pi yet**
+  (`docs/history.md`). They need a new build and Nick's OK. None has been tried on the real projector: an input asked
+  for from standby is the one to try, as that never worked.
+- **The listener sticks if the mic goes just as it starts listening.** It then hears nothing until it's restarted. It
+  happened on 29 December, as the Jabra was being reconnected. Not fixed yet (`docs/listener.md`).
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
   happens again, and how to keep count.
@@ -172,7 +175,7 @@ The build on the Pi is `96c840f8`, since 27 December.
 - **Not yet seen on the real projector:**
   - The waiting restart. Look for `backstop: … waiting until` in the bridge's log.
   - `x100-wifi-watch` against a real failure. Look in `journalctl -u x100-wifi-watch` after the Pi next drops off
-    the network. It did at about 17:00 on 28 December.
+    the network.
   - That the power query every 2 s is harmless while it boots. So far only a single power query during a boot is
     known to be fine. `x100ctl trace --power-only --interval 2` across a power-up would show it.
 - **A possible next step:** `X100_PLUG_STATE` on by default when a plug is set.

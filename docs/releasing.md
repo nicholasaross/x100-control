@@ -23,7 +23,8 @@ Ask Nick before you install a build.
     root's behind, so a plain `rm` works now.
 
   - `install.sh` keeps bridge.env, listener.env, config/, models and clips. It clears anything else out of
-    `/opt/x100-control`, including copies like `bridge.env.bak-…`, so keep those somewhere else.
+    `/opt/x100-control`. Since 29 December it also keeps the copies of bridge.env that the plug's scripts make
+    beside it (`bridge.env.bak-<date>-<time>`), which only root can then read. Before, it deleted them.
   - It ends by printing the installed build ID. Check that it matches the one make_release printed.
   - Older zips from before the move may still be in Nick's home folder. Never send those.
 - **Install over SSH:** Nick's SSH key is on the Pi, so `scp` and read-only `ssh` commands work from

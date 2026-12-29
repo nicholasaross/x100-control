@@ -191,6 +191,10 @@ sudo -u x100 .venv/bin/x100ctl --env-file bridge.env learn-inputs
 sudo systemctl start x100-bridge
 ```
 
+If the projector's mains power has been off, leave it for 5 minutes first. While it boots, anything
+but `probe`, `listen` and `trace --power-only` hangs it, so `x100ctl` asks you about that before the
+rest. Answer `y` if it has had power for longer.
+
 `learn-inputs` asks you to select each input with the remote and records the code the projector
 reports. ViewSonic only documents HDMI 1 and 2, and you'll want the others for input commands.
 
@@ -299,7 +303,9 @@ the real bridge and its API were driven by synthesised speech from 14 voices (Br
 male and female), with a simulated projector. Two independent sets of clips were drawn with the final
 settings, and the ranges below cover both. Since then, power control has been checked on your X100-4K
 over RS-232 (see the last point), and seven of the clips gave the same results on your Pi 3 as here
-(see [Speed on the Pi 3](#speed-on-the-pi-3)). Not yet tested: a real voice, or the Jabra.
+(see [Speed on the Pi 3](#speed-on-the-pi-3)). With your own voice and the Jabra, from 2 November to
+27 December 2026, it caught 90 commands. It missed about 1 in 11 after waking, and those worked when
+said again. How often "Hey Jarvis" doesn't wake it isn't known, as nothing is logged then.
 
 | Condition | Acted correctly |
 |---|---|
@@ -472,7 +478,7 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | Power commands behave oddly (ignored, or "on" straight after "off" does nothing) | With the bridge stopped, `x100ctl --env-file bridge.env trace off` (or `trace on`) sends the command and logs what the projector reports every second until it settles, with a summary at the end. |
 | No reaction, no chime | Watch `journalctl -u x100-listener -f` while you speak. No "wake word" line: check scores with `--test-mic`, `WAKE_THRESHOLD`, the Jabra's mute button (red light) and `MIC_DEVICE`. |
 | One low note after "Hey Jarvis" | It heard the wake word but not the command. Say the command within 3.5 s, a little closer; or `KWS_BOOST=2.5`. |
-| Two falling notes or a spoken reply | The log line says why. `BRIDGE_UNREACHABLE`: `x100-bridge` isn't running (`systemctl status x100-bridge`). `UNAUTHORIZED`: `BRIDGE_TOKEN` doesn't match `LOCAL_API_TOKEN`. `ENDPOINT_UNREACHABLE`: the bridge can't reach the projector (cable, adapter, RS-232 Control). |
+| Two falling notes or a spoken reply | The log line says why. `BRIDGE_UNREACHABLE`: `x100-bridge` isn't running (`systemctl status x100-bridge`). `UNAUTHORIZED`: `BRIDGE_TOKEN` doesn't match `LOCAL_API_TOKEN`. `ENDPOINT_UNREACHABLE`: the bridge can't reach the projector (cable, adapter, RS-232 Control). `TIMEOUT`: the bridge was too busy. The line says whether it dropped the command: if so, say it again. |
 | Chimes where you'd expect the voice | Its clips aren't made yet: the listener's log says which. Run `cd /opt/x100-control && sudo -u x100 .venv/bin/x100-listener --env-file listener.env --make-replies`, then `sudo systemctl restart x100-listener`. Or `REPLIES=chimes` is set in listener.env. |
 | The voice sounds rushed and high, and the chimes are over in a blip | The speaker is being played at the wrong rate. Builds before 27 December 2026 did this on the Jabra Speak 510, so install a newer one. The listener's log says the rate (`chimes on …, at 48000 Hz`), and warns if the speaker `plays too fast` even so: then set `CHIME_DEVICE` to another speaker. |
 | Two rising notes (or a greeting) but nothing happened | It probably heard the other command (on/off) and there was nothing to do. Say it again. |
@@ -487,7 +493,7 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | Two falling notes or a spoken reply, and the log says the projector's plug "has just reconnected" | The plug may have restarted, which cuts the projector's power. The bridge waits for the plug's next reading, for up to 10 s. Try again then. |
 | The bridge's log says it "can't read the projector's plug" | The bridge carries on without it. Check `X100_PLUG_MQTT` and that the broker is running, then `x100-bridge --env-file bridge.env --check`. |
 | Two falling notes or a spoken reply, and the log says the projector "looks on, but after a power cut its standby can look just the same" | After a power cut, its standby often answers just like on. So after one, or after the bridge restarts, the bridge can't tell whether it's on. If it isn't, start it with its remote this once. After that, voice works as usual. With a plug and `X100_PLUG_STATE`, the plug's watts tell, so this only happens when the bridge has no recent readings from the plug. |
-| Wondering what the projector does as it powers up | With the bridge stopped: `x100ctl --env-file bridge.env listen` sends nothing and prints anything it says by itself; `trace --power-only` asks only the power question, once a second. Plain `trace` asks everything, which hangs it if it's booting. |
+| Wondering what the projector does as it powers up | With the bridge stopped: `x100ctl --env-file bridge.env listen` sends nothing and prints anything it says by itself; `trace --power-only` asks only the power question, once a second. Plain `trace` asks everything, which hangs it if it's booting. So `x100ctl` first asks you whether it has had power for 5 minutes. |
 | The low note during films | The soundtrack set off the wake word: raise `WAKE_THRESHOLD`, move the Jabra away from the speakers, or `UNCLEAR_CHIME=false`. |
 | `--test-mic` shows overruns, or frames near 80 ms | The Pi is falling behind: `--check` for under-voltage (use the 2.5 A supply), compare `WAKE_THREADS` and `KWS_THREADS` (see [Speed on the Pi 3](#speed-on-the-pi-3)), or a Pi 4. |
 | The listener's log says "Waiting for the mic" | It can't find the mic: plug it in (it carries on by itself within 5 s), or check `MIC_DEVICE` against `--list-devices`. |
