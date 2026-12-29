@@ -41,14 +41,21 @@ DEFAULT_PHRASES: Dict[str, List[Dict[str, Any]]] = {
 
 # The spotter matches letters, not meanings, and the model can't tell these words from others that sound the same:
 # it mostly wrote the "two" of "switch to HDMI two" as TOO or TO, and that didn't count. So a phrase with one of them
-# is listened for in each spelling. These are the ones the model wrote for 28 voices (docs/listener.md).
+# is listened for in each spelling. These are the ones the model wrote for 28 computer voices, and the last three of
+# "HDMI" for a recording of Nick, whose D it doesn't hear (docs/listener.md).
+HDMI = ("HDMI", "HDM I", "AGE DMI", "AGE DM I", "HM I", "AGE MY", "H MI")
 SOUNDS_LIKE: Dict[str, Tuple[str, ...]] = {
     "ONE": ("WON",),
     "TWO": ("TOO", "TO"),
     "THREE": ("FREE",),
     "FOUR": ("FOR",),
-    "HDMI": ("HDM I", "AGE DMI", "AGE DM I"),
+    "HDMI": HDMI[1:],
+    # From across the room his "switch to" was written SWISH THE, SWEET or SO IT'S TO. So before "HDMI", part of it is
+    # enough. But some of it has to be there: HM I on its own is also "hmm, I", which talk is full of.
+    "SWITCH TO HDMI": tuple(f"{lead} {hdmi}" for lead in ("SWITCH TO", "SWITCH", "SWISH", "TO") for hdmi in HDMI)[1:],
 }
+_PARTS = re.compile("|".join([*(rf"(?<!\S){words}(?!\S)" for words in sorted(SOUNDS_LIKE, key=len, reverse=True)),
+                              r"\S+"]))  # a phrase in words, but with each one in the table, however long, kept whole
 # The model's belief in such a word is shared out between its spellings, so each one scores less. A phrase with
 # several is let through at this share of KWS_THRESHOLD.
 SHARED_THRESHOLD = 0.6
@@ -82,7 +89,7 @@ def build_phrases(extra: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Li
 
 def spellings(text: str) -> List[str]:
     """Each way the model may write a phrase down, starting with its own."""
-    return [" ".join(words) for words in itertools.product(*((w, *SOUNDS_LIKE.get(w, ())) for w in text.split()))]
+    return [" ".join(ways) for ways in itertools.product(*((p, *SOUNDS_LIKE.get(p, ())) for p in _PARTS.findall(text)))]
 
 
 class CommandSpotter(Protocol):
