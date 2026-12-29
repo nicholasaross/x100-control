@@ -46,9 +46,9 @@ All dates are in 2026.
   - On the Pi they're in `/opt/x100-control/models/greetings/`, as install.sh keeps `models/` as it is. They go
     there apart from the zip ([releasing.md](releasing.md)). The listener reads them as it starts.
   - They're made equally loud, with the highest peak among them where the spoken replies' is. At matching peaks they
-    differed by up to 5 dB. Measured on the Pi's own clips (29 December), the gruff voice is 3 dB louder than these by
-    the usual measure (LUFS), but half a dB quieter above 300 Hz, which is most of what a small speaker plays. So it
-    takes an ear beside the Jabra to say.
+    differed by up to 5 dB. On the Jabra, Nick finds them about as loud as the gruff voice (29 December). By the usual
+    measure (LUFS) the voice is 3 dB louder than these, but half a dB quieter above 300 Hz, which is most of what a
+    small speaker plays.
   - A greeting without its clip plays the rising notes (`chime_for`), and the log says why as it starts
     (`greetings: …`). Any other name it doesn't know plays the falling notes.
 
