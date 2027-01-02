@@ -68,7 +68,7 @@ If it hangs, `docs/x100-4k.md` says how to recover it, and what to read first.
   - Saving its MQTT page clears its broker password, and restarts it. Read `docs/pi-and-plug.md` first.
 - The Pi is on Wi-Fi only. If it doesn't answer, ask Nick first: he may have unplugged it. Or it may still be
   running, so ask what Jarvis says before taking it for dead. SSH to it by name, as the Mac knows its host key
-  only as `x100-pi.local`.
+  only as `x100-pi.local`. Once it's plugged in, leave it 2 minutes: a power cut sooner can wipe its Wi-Fi settings.
 - Only one program can have the serial port at a time. To use `x100ctl` on the Pi, first run
   `sudo systemctl stop x100-bridge`, then from `/opt/x100-control`:
   `sudo -u x100 .venv/bin/x100ctl --env-file bridge.env <command>`.
@@ -131,7 +131,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `1cf456d9`, since 29 December.
+The build on the Pi is `aec03b17`, since 29 December.
 
 ## Working with Nick
 
@@ -158,26 +158,27 @@ The build on the Pi is `1cf456d9`, since 29 December.
 - The old private repo, `nicholasaross/x100-control-private`, is archived. Don't push to it. The
   merge messages for "pull request #1" and "#2" in `main`'s early history refer to PRs there.
 
-## Open items (as of 2026-12-29)
+## Open items (as of 2027-01-02)
 
 - **Two of the power fixes of 28 and 29 December have been seen on the real projector** (`docs/history.md`): the bridge
   started in standby and asked it nothing, and an input asked for from standby waited until it took commands. The rest
   are for rare faults.
-- **Switching inputs by voice has still to be tried with the build after 1cf456d9.** That one caught only 4 of Nick's
-  11 tries on 29 December. The next is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made
-  from it, against 41%. "Switch to HDMI two" is what to say.
+- **Switching inputs by voice needs more tries with build aec03b17.** The one before caught only 4 of Nick's 11 tries on
+  29 December. This one is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made from it,
+  against 41%. "Switch to HDMI three" worked first time that evening, the only try so far.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
-  times in 28 before. The backstop restarted it both times. `docs/x100-4k.md` says what to look at if it
-  happens again, and how to keep count.
+  times in 28 before. The backstop restarted it both times. Without the plug's readings, it hung once in 5 (2
+  January). `docs/x100-4k.md` says what to look at if it happens again, and how to keep count.
+- **`x100-wifi-watch` can't free a stuck Wi-Fi chip, or put back settings that a power cut has wiped.** Both happened
+  on 30 December, and the Pi was off the network for 3 days. `docs/pi-and-plug.md` has the evidence, and the repair by
+  hand. Proposed to Nick on 2 January: it restarts the chip, and keeps its own copy of the settings.
 - **It misses about 1 command in 11,** after waking. Proposed to Nick on 27 December, not answered yet: the low
   note only when no command follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`). It would
   have sounded for all 10 misses on 29 December.
 - **Not yet seen on the real projector:**
   - The waiting restart. Look for `backstop: … waiting until` in the bridge's log.
-  - `x100-wifi-watch` against a real failure. Look in `journalctl -u x100-wifi-watch` after the Pi next drops off
-    the network.
   - That the power query every 2 s is harmless while it boots. So far only a single power query during a boot is
     known to be fine. `x100ctl trace --power-only --interval 2` across a power-up would show it.
 - **A possible next step:** `X100_PLUG_STATE` on by default when a plug is set.

@@ -2,7 +2,7 @@
 
 For `x100_listener/`. README.md has the settings, and tests/README.md the accuracy tests with real speech.
 
-All dates are in 2026.
+All dates are in 2026, unless they say otherwise.
 
 ## Chimes, and false wakes
 
@@ -126,11 +126,11 @@ All dates are in 2026.
   - He wasn't too loud: nothing reached full scale.
   - The model doesn't hear the D in his "HDMI". It wrote "HM I", "AGE MY", "H MIT" or "EACH TO MY".
   - From further away, it lost his "switch to" as well: "SWISH THE", "SWEET", "SO IT'S TO" or "SWITCHED HER".
-- **The build after 1cf456d9 is tuned on that** (`SOUNDS_LIKE`): three more spellings of "HDMI", and before "HDMI", part
-  of "switch to" is enough ("switch", "swish" or "to"). To test it on more than four commands, 14 of his openings were
+- **Build aec03b17 is tuned on that** (`SOUNDS_LIKE`): three more spellings of "HDMI", and before "HDMI", part of
+  "switch to" is enough ("switch", "swish" or "to"). To test it on more than four commands, 14 of his openings were
   each joined to his "HDMI one" to "four". 1cf456d9 catches 41% of those, about what he found:
 
-  | His commands | 1cf456d9 | The next build |
+  | His commands | 1cf456d9 | aec03b17 |
   |---|---|---|
   | "switch to HDMI …", as he said it (four, each starting at 4 points in a frame) | 7 of 16 | 16 of 16 |
   | the same with his other openings | 91 of 224 | 204 of 224 |
@@ -139,6 +139,8 @@ All dates are in 2026.
   | on and off, as said, faster, over noise and in the echoing room | 22 of 24 | 22 of 24 |
 
   - Expect a little less than that in use. The spellings came from the same four "HDMI"s that they're tested on.
+  - In use: "switch to HDMI three" worked first time on the evening of 29 December. By 2 January 2027 it was the only
+    input asked for, so it needs more tries.
   - 10 of 720 went to the wrong input: "three" was taken for "four" 9 times, and for "two" once.
   - The 28 voices gained 2 or 3 points. On, off and restart are listened for just as before, and on and off scored the
     same.
