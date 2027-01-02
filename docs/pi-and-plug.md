@@ -60,7 +60,8 @@ All dates are in 2026, unless they say otherwise.
       network that joins by itself`.
     - Jarvis heard and answered all along. But without the plug's readings the projector hung, and the backstop
       couldn't restart it ([x100-4k.md](x100-4k.md)).
-  - **So `x100-wifi-watch` now does three more things** (built on 2 January 2027, after build aec03b17):
+  - **So `x100-wifi-watch` now does three more things** (on the Pi since 20:27 on 2 January 2027, in build
+    75a1f6d9):
     - As it starts, about 10 s after NetworkManager has written the files, it has them written to the card.
     - While the Wi-Fi is joined it keeps a spare copy of them, in `/var/lib/x100-wifi-watch`, for root alone. At its
       next start it puts back any that are empty: `a power cut had wiped the network settings: put 2 back`. Then it
@@ -70,6 +71,10 @@ All dates are in 2026, unless they say otherwise.
       chip: its driver lets go of it and takes it again (`unbind` and `bind` in `/sys`), which loads its firmware
       afresh. Whether that frees a chip that's really stuck isn't known yet. To restart it by hand:
       `sudo bash /opt/x100-control/deploy/x100-wifi-watch.sh --restart-chip`.
+    - That was tried once on the Pi, at 20:27:54 that day, with the chip working and under the service's own limits. The
+      chip loaded its firmware afresh (`brcmf_fw_alloc_request` in the kernel's log), and NetworkManager joined by
+      itself. The Wi-Fi was off for 5 s. The plug's readings paused for 8 s, so the bridge didn't notice. The kernel's
+      `bus is down` and `error (-5)` lines are just the driver letting go.
   - **To put the settings back by hand,** if there's no spare copy, connect the Pi to the router with a cable. It still
     has the ones it was set up with, on its boot partition. That file has the Wi-Fi password in it, so copy it without
     printing it:

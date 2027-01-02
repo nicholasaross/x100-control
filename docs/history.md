@@ -23,7 +23,8 @@ Each build's commit has the tag `build-<id>`.
 | `b36ad2db` | 29 December, 10:21 | The greetings, the power fixes and smaller things below, and a listener that ends if its mic goes as it loads, instead of sticking |
 | `e9ad9cd2` | 29 December, 11:26 | Spoken answers to a change of input. With it, phrases for HDMI 1 and 2 went into `listener.env` (`EXTRA_PHRASES`). Switching worked with the projector on; from standby, the listener missed it ([listener.md](listener.md)) |
 | `1cf456d9` | 29 December, 13:11 | "HDMI one" to "HDMI four" heard however they're spelt, the codes for HDMI 3 and 4, and in the log, how loud each "Hey Jarvis" was, and what followed a missed command. With it, phrases for HDMI 3 and 4. An input asked for from standby waited, and went in. But only 4 of 11 commands were caught ([listener.md](listener.md)) |
-| `aec03b17` | 29 December, 14:37 | "Switch to HDMI …" heard the way Nick says it: three more spellings of "HDMI", and part of "switch to" is enough. Tuned on a recording of him ([listener.md](listener.md)). Nothing changed in the settings. "Switch to HDMI three" worked first time that evening. By 2 January 2027 it was the only input asked for |
+| `aec03b17` | 29 December, 14:37 | "Switch to HDMI …" heard the way Nick says it: three more spellings of "HDMI", and part of "switch to" is enough. Tuned on a recording of him ([listener.md](listener.md)). Nothing changed in the settings. "Switch to HDMI three" worked first time that evening, and "two" and "one" worked on 2 January 2027 |
+| `75a1f6d9` | 2 January 2027, 20:27 | `x100-wifi-watch` puts back network settings that a power cut has wiped, and restarts a stuck Wi-Fi chip ([pi-and-plug.md](pi-and-plug.md)). The restart was tried once, and worked. Nothing else changed |
 
 ## The hang test, 18 October to 5 December
 
@@ -129,7 +130,7 @@ both, but neither is known to have happened on the real one.
   3c55fa0d, installed at 11:18 that day. `x100-wifi-watch` started, and logged `watching the Wi-Fi: …`.
   By 27 December it hadn't had to step in: NetworkManager had recovered by itself each time. On 30 December it did,
   and couldn't help: first the Wi-Fi chip had stuck, and then a power cut had wiped the saved settings
-  ([pi-and-plug.md](pi-and-plug.md)). Its repairs for both were built on 2 January 2027, and aren't on the Pi yet.
+  ([pi-and-plug.md](pi-and-plug.md)). Its repairs for both are in build 75a1f6d9, since 2 January 2027.
   The waiting restart hasn't been needed yet: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
   day with Nick's OK ([bridge.md](bridge.md), the 120 s after a start). In build 8f216d82, installed at 13:32.
