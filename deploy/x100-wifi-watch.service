@@ -1,15 +1,18 @@
-# systemd unit that rejoins the Wi-Fi when NetworkManager has given up on it. Without the Wi-Fi, the bridge
-# can't read or switch the projector's smart plug. deploy/x100-wifi-watch.sh says how, and why.
+# systemd unit that keeps the Pi on the Wi-Fi: it rejoins when NetworkManager has given up, restarts a stuck Wi-Fi
+# chip, and puts back network settings that a power cut has wiped. Without the Wi-Fi, the bridge can't read or
+# switch the projector's smart plug. deploy/x100-wifi-watch.sh says how, and why.
 # deploy/install.sh installs it where NetworkManager runs the network, as on Raspberry Pi OS.
-#   journalctl -u x100-wifi-watch         # each time the Wi-Fi was off, and for how long
+#   journalctl -u x100-wifi-watch         # each time the Wi-Fi was off, for how long, and what was put right
 [Unit]
-Description=Rejoins the Wi-Fi when NetworkManager has given up on it
+Description=Keeps the Pi on the Wi-Fi when NetworkManager alone would leave it off
 After=NetworkManager.service
 
 [Service]
 Type=simple
-# As root, as only root may join a network without someone logged in. It talks to NetworkManager and nothing
-# else: no network of its own, no powers beyond that, and the files read-only.
+# As root, as only root may join a network without someone logged in, read the network settings, or restart the
+# chip. It has no network of its own and no powers beyond a file's owner. It can write only to its own folder, for
+# the spare copy of those settings (they hold the Wi-Fi password, so it's for root alone), to the settings, and to
+# /sys, for the chip's driver.
 ExecStart=/bin/bash /opt/x100-control/deploy/x100-wifi-watch.sh
 Restart=always
 RestartSec=30
@@ -18,6 +21,9 @@ RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
 NoNewPrivileges=true
 ProtectSystem=strict
+StateDirectory=x100-wifi-watch
+StateDirectoryMode=0700
+ReadWritePaths=-/etc/netplan
 ProtectHome=true
 PrivateTmp=true
 

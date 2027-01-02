@@ -161,8 +161,9 @@ That installs everything in `/opt/x100-control` and needs no editing afterwards:
 * `listener.env`, pointed at that bridge, with a freshly generated token that the two share;
 * two systemd services, `x100-bridge` and `x100-listener`, running as an unprivileged `x100` user,
   and a third, `x100-plug-recorder`, which records a smart plug's readings if you have one;
-* a small service, `x100-wifi-watch`, that rejoins the Wi-Fi if the Pi gives up on it. Voice control
-  works without the Wi-Fi, but the bridge needs it to read and switch a smart plug.
+* a small service, `x100-wifi-watch`, that keeps the Pi on the Wi-Fi. It rejoins if the Pi gives up on it, restarts
+  the Wi-Fi chip if that's stuck, and puts back the Pi's network settings if a power cut has wiped them. Voice
+  control works without the Wi-Fi, but the bridge needs it to read and switch a smart plug.
 
 To upgrade, copy the new zip over in the same way, then run
 `rm -rf x100-control && unzip x100-control.zip && cd x100-control && sudo deploy/install.sh`.
@@ -511,7 +512,7 @@ woke it" is always slower, as it replays the last 0.5 s into the spotter; the ne
 | The listener's log says "Waiting for the mic" | It can't find the mic: plug it in (it carries on by itself within 5 s), or check `MIC_DEVICE` against `--list-devices`. |
 | `--test-mic` says the device is busy | The service has the mic: `sudo systemctl stop x100-listener` first. |
 | "I can't restart it from here" when you ask for a restart, and the log says "there are no recent readings from the plug" | The bridge has lost touch with the plug, perhaps because the Pi or the plug is off the Wi-Fi. Switch the projector off at the wall, or with the plug's button, if it needs it now. Then see the next line. |
-| `x100-pi.local` doesn't answer, but "Hey Jarvis" still does | The Pi is off the network. `x100-wifi-watch` rejoins the Wi-Fi within a minute or two once it can. If it's still off after 5 minutes, unplug the Pi for 10 s, then leave it on for at least 2 minutes. Afterwards, `journalctl -u x100-wifi-watch` says when the Wi-Fi was off and why it couldn't rejoin. If it says there's no saved Wi-Fi network, a power cut has wiped the settings: [docs/pi-and-plug.md](docs/pi-and-plug.md) says how to put them back. |
+| `x100-pi.local` doesn't answer, but "Hey Jarvis" still does | The Pi is off the network. `x100-wifi-watch` rejoins the Wi-Fi within a minute or two once it can, and restarts the Wi-Fi chip after about 5 minutes. If it's still off after 10 minutes, unplug the Pi for 10 s, then leave it on for at least 2 minutes. Afterwards, `journalctl -u x100-wifi-watch` says when the Wi-Fi was off and why it couldn't rejoin. If it says there's no saved Wi-Fi network, the settings are gone and it had no spare copy: [docs/pi-and-plug.md](docs/pi-and-plug.md) says how to put them back. |
 | You want the Pi's Wi-Fi off | `sudo nmcli radio wifi off`, which `x100-wifi-watch` leaves alone. A smart plug's broker address is the Pi's Wi-Fi address, so change that in the plug first if the Pi moves to a cable. |
 | Anything else | `LOG_LEVEL=DEBUG` in either settings file. The bridge then logs every byte to and from the projector, and `x100ctl -v raw "…"` sends any frame by hand. |
 
@@ -575,8 +576,10 @@ Nothing leaves the house, and that's enforced rather than just intended:
   a listener elsewhere; it's plain HTTP, so keep it to the home network, not a guest one.
 * The bridge, the listener and the plug recorder run as the unprivileged `x100` user, with the
   filesystem read-only apart from their own folders (`config/`, `clips/`).
-* `x100-wifi-watch` runs as root, as only root may rejoin the Wi-Fi with nobody logged in. It's one
-  short script, has no network access of its own, and reads no passwords.
+* `x100-wifi-watch` runs as root, as only root may rejoin the Wi-Fi with nobody logged in, or restart its chip.
+  It's one short script, with no network access of its own. It keeps a spare copy of the Pi's network settings,
+  the Wi-Fi password included, in `/var/lib/x100-wifi-watch`. Like the originals, only root can read it, and the
+  script never shows it or sends it anywhere.
 
 ---
 
