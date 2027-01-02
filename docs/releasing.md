@@ -32,6 +32,8 @@ Ask Nick before you install a build.
   Terminal panel, as `ssh -t x100-controller@x100-pi.local 'rm -rf x100-control && unzip -q
   x100-control.zip && cd x100-control && sudo deploy/install.sh'`, and he types the password there.
   It ends with `Installed: … (build <id>, …)` and `Connection to x100-pi.local closed.`
+  - The prompt doesn't time out: on 2 January 2027 it waited half an hour. To try something as root straight after the
+    install, copy a script over with the zip and add it to the same command, so that one password does for both.
   - Leave it a minute before trying a command: until the plug's first reading, the bridge may not know if the projector
     is on ([bridge.md](bridge.md)).
 - **The greetings go separately,** the first time and whenever a clip or a time changes. `scp -r greetings

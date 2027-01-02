@@ -131,7 +131,7 @@ tests need: the Alexa schema ones, and the real-speech ones.
 the password. Check that the build ID it prints matches, and tag the commit `build-<id>`. The zip takes what's
 in the folder, whether git has it or not, so anything private there has to be in its `SKIP_DIRS` or the like.
 
-The build on the Pi is `aec03b17`, since 29 December.
+The build on the Pi is `75a1f6d9`, since 2 January.
 
 ## Working with Nick
 
@@ -163,18 +163,18 @@ The build on the Pi is `aec03b17`, since 29 December.
 - **Two of the power fixes of 28 and 29 December have been seen on the real projector** (`docs/history.md`): the bridge
   started in standby and asked it nothing, and an input asked for from standby waited until it took commands. The rest
   are for rare faults.
-- **Switching inputs by voice needs more tries with build aec03b17.** The one before caught only 4 of Nick's 11 tries on
-  29 December. This one is tuned on a recording of him (`docs/listener.md`): it catches 91% of a test made from it,
-  against 41%. "Switch to HDMI three" worked first time that evening, the only try so far.
+- **Switching inputs by voice needs more tries.** Since build aec03b17 it's tuned on a recording of Nick
+  (`docs/listener.md`): it catches 91% of a test made from it, against 41%. In use, "switch to HDMI three", "two" and
+  "one" have each worked once. Just before "two", one wake-up caught nothing, which may have been a miss.
 - **The fix for a listener that sticks,** if the Jabra goes in the half minute while it loads, hasn't been tried on the
   Pi. `docs/listener.md` says how to.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. Without the plug's readings, it hung once in 5 (2
   January). `docs/x100-4k.md` says what to look at if it happens again, and how to keep count.
-- **`x100-wifi-watch` now restarts a stuck Wi-Fi chip, and puts back network settings that a power cut has wiped,** but
-  that isn't on the Pi yet. Both faults happened on 30 December, and the Pi was off the network for 3 days
-  (`docs/pi-and-plug.md`). Restarting the chip has to be tried on the Pi once, with Nick's OK. Whether it frees one
-  that's really stuck isn't known.
+- **Whether restarting the Pi's Wi-Fi chip frees one that's really stuck isn't known.** Since build 75a1f6d9
+  `x100-wifi-watch` does that, and puts back network settings that a power cut has wiped (`docs/pi-and-plug.md`). Both
+  faults happened on 30 December, and the Pi was off the network for 3 days. Restarting a chip that worked took 5 s.
+  After another dropout, read `journalctl -u x100-wifi-watch`.
 - **It misses about 1 command in 11,** after waking. Proposed to Nick on 27 December, not answered yet: the low
   note only when no command follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`). It would
   have sounded for all 10 misses on 29 December.
