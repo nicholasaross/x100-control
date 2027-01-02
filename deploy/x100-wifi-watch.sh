@@ -64,7 +64,8 @@ put_file() {  # $1 to $2: for root alone, whole or not at all, and on the card b
   install -m 600 "$1" "$2.new" && sync "$2.new" && mv -f "$2.new" "$2" && sync "${2%/*}"
 }
 
-# At the start only, as that's when a power cut shows. An empty file is never one that somebody emptied or removed.
+# At the start only, as that's when a power cut shows. And only over an empty file: one that was changed on purpose
+# isn't empty, and one that was removed isn't there.
 put_back_settings() {
   local file files=("$settings"/*.yaml) put=0
   [ "${#files[@]}" -gt 0 ] || return 0
