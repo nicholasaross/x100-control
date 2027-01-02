@@ -171,9 +171,10 @@ The build on the Pi is `aec03b17`, since 29 December.
 - **It still hangs in standby now and then:** twice in about 55 standby periods since 17 November, against 9
   times in 28 before. The backstop restarted it both times. Without the plug's readings, it hung once in 5 (2
   January). `docs/x100-4k.md` says what to look at if it happens again, and how to keep count.
-- **`x100-wifi-watch` can't free a stuck Wi-Fi chip, or put back settings that a power cut has wiped.** Both happened
-  on 30 December, and the Pi was off the network for 3 days. `docs/pi-and-plug.md` has the evidence, and the repair by
-  hand. Proposed to Nick on 2 January: it restarts the chip, and keeps its own copy of the settings.
+- **`x100-wifi-watch` now restarts a stuck Wi-Fi chip, and puts back network settings that a power cut has wiped,** but
+  that isn't on the Pi yet. Both faults happened on 30 December, and the Pi was off the network for 3 days
+  (`docs/pi-and-plug.md`). Restarting the chip has to be tried on the Pi once, with Nick's OK. Whether it frees one
+  that's really stuck isn't known.
 - **It misses about 1 command in 11,** after waking. Proposed to Nick on 27 December, not answered yet: the low
   note only when no command follows a loud "Hey Jarvis", and a recording of just those (`docs/listener.md`). It would
   have sounded for all 10 misses on 29 December.

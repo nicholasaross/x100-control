@@ -219,7 +219,7 @@ step "systemd services"
 units=()
 [ "$bridge" -eq 1 ] && units+=(x100-bridge x100-plug-recorder)
 [ "$listener" -eq 1 ] && units+=(x100-listener)
-# Rejoins the Wi-Fi when NetworkManager has given up on it (deploy/x100-wifi-watch.sh). Only where
+# Keeps the Pi on the Wi-Fi when NetworkManager alone would leave it off (x100-wifi-watch.sh). Only where
 # NetworkManager runs the network, as on Raspberry Pi OS.
 wifi_watch=0
 if command -v nmcli >/dev/null 2>&1 && systemctl is-active --quiet NetworkManager; then

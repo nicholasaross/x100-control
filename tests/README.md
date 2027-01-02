@@ -65,9 +65,11 @@ Many of the tests measure real time. If one fails only now and then, find out wh
 * `test_plug.py` – reading that plug: its MQTT status, its settings, a broker that isn't there, and a
   cut it reports over MQTT, end to end. And switching it for the backstop: its settings, its sign-in,
   and only `on` and `off` sent, never retained (the tests with a broker skip if `amqtt` isn't installed).
-* `test_wifi_watch.py` – `deploy/x100-wifi-watch.sh`, run for real against a stand-in `nmcli`: it rejoins
-  the Wi-Fi once NetworkManager has given up, leaves it alone while it's trying or the radio is off,
-  keeps trying without filling the log, and changes nothing with `--check`. Needs bash.
+* `test_wifi_watch.py` – `deploy/x100-wifi-watch.sh`, run for real against stand-ins for `nmcli`, the network
+  settings and the Wi-Fi chip's driver. It rejoins the Wi-Fi once NetworkManager has given up, leaves it alone while
+  it's trying or the radio is off, keeps trying without filling the log, and changes nothing with `--check`. It
+  keeps a spare copy of the settings, and puts back only what a power cut has wiped. It restarts a stuck chip, not
+  too often, and never leaves it halfway. Needs bash.
 * `test_replies.py` – the spoken replies: the bridge's reason for a refusal, the line the listener picks
   for each answer, the gruff effect (lower, at much the same pace), making the clips once and afresh when
   a line changes, loading them at the speaker's rate and volume, the chime a reply falls back to, and

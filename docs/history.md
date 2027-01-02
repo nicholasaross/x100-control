@@ -129,7 +129,8 @@ both, but neither is known to have happened on the real one.
   3c55fa0d, installed at 11:18 that day. `x100-wifi-watch` started, and logged `watching the Wi-Fi: …`.
   By 27 December it hadn't had to step in: NetworkManager had recovered by itself each time. On 30 December it did,
   and couldn't help: first the Wi-Fi chip had stuck, and then a power cut had wiped the saved settings
-  ([pi-and-plug.md](pi-and-plug.md)). The waiting restart hasn't been needed yet: look for `backstop: … waiting until`.
+  ([pi-and-plug.md](pi-and-plug.md)). Its repairs for both were built on 2 January 2027, and aren't on the Pi yet.
+  The waiting restart hasn't been needed yet: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
   day with Nick's OK ([bridge.md](bridge.md), the 120 s after a start). In build 8f216d82, installed at 13:32.
   - Seen on the real projector at 17:10 that day: its remote had started it and switched it off again, and

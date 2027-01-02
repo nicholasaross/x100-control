@@ -51,8 +51,8 @@ All dates are in 2026, unless they say otherwise.
     one after the other:
     - At 09:08, as it moved between access points, its Wi-Fi chip stuck. Every try to join was refused at once
       (`CTRL-EVENT-ASSOC-REJECT … status_code=16`), and then it couldn't look for networks at all (`Failed to initiate
-      sched scan`). `x100-wifi-watch` tried every minute and a half for 16 minutes. But it only asks NetworkManager to
-      join again, and that can't free a stuck chip.
+      sched scan`). `x100-wifi-watch` tried every minute and a half for 16 minutes. But then it only asked
+      NetworkManager to join again, and that can't free a stuck chip. It hadn't stuck like that since 17 December.
     - Then the mains went off, came back for less than a minute, and went off again. The plug's uptime puts its own
       restart at 09:28, about then. NetworkManager writes its saved networks afresh at every start, 30 to 40 s in
       (`/etc/netplan/90-NM-*.yaml`), and the second cut came before they had reached the memory card. Both files were
@@ -60,8 +60,19 @@ All dates are in 2026, unless they say otherwise.
       network that joins by itself`.
     - Jarvis heard and answered all along. But without the plug's readings the projector hung, and the backstop
       couldn't restart it ([x100-4k.md](x100-4k.md)).
-  - **To put the settings back,** connect the Pi to the router with a cable. It still has the ones it was set up with,
-    on its boot partition. That file has the Wi-Fi password in it, so copy it without printing it:
+  - **So `x100-wifi-watch` now does three more things** (built on 2 January 2027, after build aec03b17):
+    - As it starts, about 10 s after NetworkManager has written the files, it has them written to the card.
+    - While the Wi-Fi is joined it keeps a spare copy of them, in `/var/lib/x100-wifi-watch`, for root alone. At its
+      next start it puts back any that are empty: `a power cut had wiped the network settings: put 2 back`. Then it
+      has NetworkManager read them again. By hand on 2 January that took 25 s, and it joined by itself at once. One
+      that was removed or changed on purpose isn't empty, so it's left alone.
+    - After the second failed try to rejoin, about 5 minutes in, and then about once an hour, it restarts the Wi-Fi
+      chip: its driver lets go of it and takes it again (`unbind` and `bind` in `/sys`), which loads its firmware
+      afresh. Whether that frees a chip that's really stuck isn't known yet. To restart it by hand:
+      `sudo bash /opt/x100-control/deploy/x100-wifi-watch.sh --restart-chip`.
+  - **To put the settings back by hand,** if there's no spare copy, connect the Pi to the router with a cable. It still
+    has the ones it was set up with, on its boot partition. That file has the Wi-Fi password in it, so copy it without
+    printing it:
 
         sudo install -m 600 /boot/firmware/network-config /etc/netplan/50-cloud-init.yaml
         sudo netplan generate
