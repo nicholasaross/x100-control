@@ -1,6 +1,6 @@
 # The Pi and the plug in Nick's house
 
-All dates are in 2026.
+All dates are in 2026, unless they say otherwise.
 
 ## The Pi
 
@@ -47,6 +47,33 @@ All dates are in 2026.
   - Since then, `x100-wifi-watch` (`deploy/x100-wifi-watch.sh`, as root) looks once a minute, and
     rejoins it if NetworkManager has given up. `deploy/x100-wifi-watch.sh --check` only looks, and needs
     no sudo. On the Pi since 11:18 on 17 December.
+  - **On 30 December it lost its saved Wi-Fi settings,** and stayed off the network until 2 January 2027. Two faults,
+    one after the other:
+    - At 09:08, as it moved between access points, its Wi-Fi chip stuck. Every try to join was refused at once
+      (`CTRL-EVENT-ASSOC-REJECT … status_code=16`), and then it couldn't look for networks at all (`Failed to initiate
+      sched scan`). `x100-wifi-watch` tried every minute and a half for 16 minutes. But it only asks NetworkManager to
+      join again, and that can't free a stuck chip.
+    - Then the mains went off, came back for less than a minute, and went off again. The plug's uptime puts its own
+      restart at 09:28, about then. NetworkManager writes its saved networks afresh at every start, 30 to 40 s in
+      (`/etc/netplan/90-NM-*.yaml`), and the second cut came before they had reached the memory card. Both files were
+      left empty. After that there was no network to rejoin, and the log said so every hour: `there's no saved Wi-Fi
+      network that joins by itself`.
+    - Jarvis heard and answered all along. But without the plug's readings the projector hung, and the backstop
+      couldn't restart it ([x100-4k.md](x100-4k.md)).
+  - **To put the settings back,** connect the Pi to the router with a cable. It still has the ones it was set up with,
+    on its boot partition. That file has the Wi-Fi password in it, so copy it without printing it:
+
+        sudo install -m 600 /boot/firmware/network-config /etc/netplan/50-cloud-init.yaml
+        sudo netplan generate
+        sudo nmcli connection reload
+        nmcli connection show          # the one of type wifi is the name to use next
+        sudo nmcli connection up netplan-wlan0-<network>
+        sync
+
+    Done on 2 January 2027. It joined at once, and by itself at its next start. On a cable the Pi has another address,
+    so the plug can't reach the broker until the Wi-Fi is back.
+  - **After plugging the Pi in, leave it on for 2 minutes** before cutting its power again. A cut sooner than that can
+    wipe the settings.
   - SSH to the Pi by name: the Mac knows its host key only as `x100-pi.local`.
 
 ## The plug on the projector's mains

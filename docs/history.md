@@ -1,6 +1,6 @@
 # What's been tried, and what was installed when
 
-Settled items, kept for looking back on. What's still open is in CLAUDE.md. All dates are in 2026.
+Settled items, kept for looking back on. What's still open is in CLAUDE.md. All dates are in 2026, unless they say otherwise.
 
 ## Builds on the Pi
 
@@ -23,12 +23,13 @@ Each build's commit has the tag `build-<id>`.
 | `b36ad2db` | 29 December, 10:21 | The greetings, the power fixes and smaller things below, and a listener that ends if its mic goes as it loads, instead of sticking |
 | `e9ad9cd2` | 29 December, 11:26 | Spoken answers to a change of input. With it, phrases for HDMI 1 and 2 went into `listener.env` (`EXTRA_PHRASES`). Switching worked with the projector on; from standby, the listener missed it ([listener.md](listener.md)) |
 | `1cf456d9` | 29 December, 13:11 | "HDMI one" to "HDMI four" heard however they're spelt, the codes for HDMI 3 and 4, and in the log, how loud each "Hey Jarvis" was, and what followed a missed command. With it, phrases for HDMI 3 and 4. An input asked for from standby waited, and went in. But only 4 of 11 commands were caught ([listener.md](listener.md)) |
-| `aec03b17` | 29 December, 14:37 | "Switch to HDMI …" heard the way Nick says it: three more spellings of "HDMI", and part of "switch to" is enough. Tuned on a recording of him ([listener.md](listener.md)). Nothing changed in the settings, and it hasn't been tried on the projector yet |
+| `aec03b17` | 29 December, 14:37 | "Switch to HDMI …" heard the way Nick says it: three more spellings of "HDMI", and part of "switch to" is enough. Tuned on a recording of him ([listener.md](listener.md)). Nothing changed in the settings. "Switch to HDMI three" worked first time that evening. By 2 January 2027 it was the only input asked for |
 
 ## The hang test, 18 October to 5 December
 
 - **The standby hangs are far rarer now the bridge asks nothing in standby, but they haven't stopped:**
-  2 since 5 December ([x100-4k.md](x100-4k.md)). The hang test ran from 18 October to 5 December, and is closed.
+  2 since 5 December, and a third on 2 January 2027, when the Pi had been without the plug's readings for 3 days
+  ([x100-4k.md](x100-4k.md)). The hang test ran from 18 October to 5 December, and is closed.
   - None in the 20 standby periods from 09:00 on 17 December to 27 December.
   - From 17:06 on 2 November to 17 November it hung in 5 of 18 standby periods (7, 8, 9, 16 and
     17 November), with build bbc37ab4, hourly checks (`X100_POWER_CHECK_SECONDS=3600`), and the
@@ -126,10 +127,9 @@ both, but neither is known to have happened on the real one.
   standby that answers as if it were on`).
 - **`x100-wifi-watch`, the waiting "off" and the waiting restart,** built on 17 December, are in build
   3c55fa0d, installed at 11:18 that day. `x100-wifi-watch` started, and logged `watching the Wi-Fi: …`.
-  How it does against a real failure isn't known yet, as that can't be staged without cutting the Pi off:
-  look for its lines in `journalctl -u x100-wifi-watch` after the Pi next drops out. By 27 December it
-  hadn't had to step in: NetworkManager had recovered by itself each time. The waiting restart
-  hasn't been needed yet either: look for `backstop: … waiting until`.
+  By 27 December it hadn't had to step in: NetworkManager had recovered by itself each time. On 30 December it did,
+  and couldn't help: first the Wi-Fi chip had stuck, and then a power cut had wiped the saved settings
+  ([pi-and-plug.md](pi-and-plug.md)). The waiting restart hasn't been needed yet: look for `backstop: … waiting until`.
 - **The "on" that was answered "ok" but not sent,** found in the simulator on 17 December and fixed that
   day with Nick's OK ([bridge.md](bridge.md), the 120 s after a start). In build 8f216d82, installed at 13:32.
   - Seen on the real projector at 17:10 that day: its remote had started it and switched it off again, and

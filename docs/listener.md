@@ -2,7 +2,7 @@
 
 For `x100_listener/`. README.md has the settings, and tests/README.md the accuracy tests with real speech.
 
-All dates are in 2026.
+All dates are in 2026, unless they say otherwise.
 
 ## Chimes, and false wakes
 
@@ -139,6 +139,8 @@ All dates are in 2026.
   | on and off, as said, faster, over noise and in the echoing room | 22 of 24 | 22 of 24 |
 
   - Expect a little less than that in use. The spellings came from the same four "HDMI"s that they're tested on.
+  - In use: "switch to HDMI three" worked first time on the evening of 29 December. By 2 January 2027 it was the only
+    input asked for, so it needs more tries.
   - 10 of 720 went to the wrong input: "three" was taken for "four" 9 times, and for "two" once.
   - The 28 voices gained 2 or 3 points. On, off and restart are listened for just as before, and on and off scored the
     same.
